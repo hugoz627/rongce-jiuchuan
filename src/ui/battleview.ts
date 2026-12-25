@@ -453,7 +453,8 @@ export class BattleView {
     const dyingCap = q === 'low' ? 20 : 120;
     let di = 0;
     const my = this.mySide();
-    const U = sc * 0.6; // 精灵逻辑单位 → 屏幕像素
+    const U = sc * 0.82; // 精灵逻辑单位 → 屏幕像素（士兵）
+    const UH = sc * 1.0; // 武将更大，便于辨认
     const labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number }> = [];
     for (const e of b.dying) {
       if (di++ > dyingCap) break;
@@ -469,7 +470,8 @@ export class BattleView {
       const x = ox + e.x * sc;
       const y = oy + e.y * ys;
       g.save(); g.translate(x, y); g.rotate((e.side === 0 ? -1 : 1) * fall * 1.45); g.translate(0, fall * 2);
-      g.drawImage(sp, -dm.W * U / 2, -dm.FOOT * U, dm.W * U, dm.H * U);
+      const uu = look ? UH : U;
+      g.drawImage(sp, -dm.W * uu / 2, -dm.FOOT * uu, dm.W * uu, dm.H * uu);
       g.restore();
     }
     g.globalAlpha = 1;
@@ -491,10 +493,11 @@ export class BattleView {
       const x = ox + ix * sc;
       const y = oy + iy * ys;
       if (e.stun > 0) g.globalAlpha = 0.75;
-      g.drawImage(sp, x - dm.W * U / 2, y - dm.FOOT * U, dm.W * U, dm.H * U);
-      if (e.stun > 0) { g.globalAlpha = 1; g.fillStyle = '#ffe28a'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillText('✦', x, y - dm.FOOT * U * 0.8); }
+      const uu = look ? UH : U;
+      g.drawImage(sp, x - dm.W * uu / 2, y - dm.FOOT * uu, dm.W * uu, dm.H * uu);
+      if (e.stun > 0) { g.globalAlpha = 1; g.fillStyle = '#ffe28a'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillText('✦', x, y - dm.FOOT * uu * 0.8); }
       if (e.isHero) {
-        const topY = y - (look!.mounted ? 62 : 52) * U;
+        const topY = y - (look!.mounted ? 84 : 76) * UH;
         const bw = 46;
         g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - bw / 2 - 1, y + 4, bw + 2, 6);
         g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - bw / 2, y + 5, bw * Math.max(0, e.hp / e.maxHp), 4);
@@ -502,11 +505,11 @@ export class BattleView {
         labels.push({ x, y: Math.max(14, topY - 6), text: gp.gen.name, sel: gp.idx === this.selected, w: g.measureText(gp.gen.name).width + 8 });
         if (gp.idx === this.selected) { g.strokeStyle = 'rgba(255,226,138,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y + 2, 22, 7, 0, 0, 7); g.stroke(); }
       } else if (q === 'high' && e.hp < e.maxHp * 0.55) {
-        const hh = 30 * U;
+        const hh = 34 * U;
         g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x - 7, y - hh - 1, 14, 3);
         g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - 6.5, y - hh - 0.5, 13 * Math.max(0, e.hp / e.maxHp), 2);
       }
-      if (e.dotT > 0 && q !== 'low') { g.fillStyle = 'rgba(120,255,80,0.8)'; g.fillRect(x - 1, y - 14 * U, 2, 2); }
+      if (e.dotT > 0 && q !== 'low') { g.fillStyle = 'rgba(120,255,80,0.8)'; g.fillRect(x - 1, y - 16 * U, 2, 2); }
     }
     // 武将名牌：按 y 排序后逐个避让，保证互不重叠
     labels.sort((p, r) => p.y - r.y);

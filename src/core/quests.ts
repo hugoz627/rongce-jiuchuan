@@ -225,7 +225,7 @@ function newDx(s: GameState, kind: DispatchKind, days: number, params: Record<st
 
 export function generateDispatch(s: GameState): void {
   const me = s.player;
-  if (activeDispatch(s).length >= 3) return;
+  if (activeDispatch(s).length >= 3 || s.absDay < 60) return;
   if (s.quests.filter((q) => q.layer === 'dispatch').length > 200) return;
   const ready = (k: DispatchKind) => (s.story['cd_' + k] ?? 0) <= s.absDay;
   const mine = playerCities(s);

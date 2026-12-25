@@ -16,7 +16,19 @@ export async function startGame(page: Page, faction = 1, scenario = 0, url = '/'
   await page.click('#btn-start');
   await expect(page.locator('#coach')).toBeVisible();
   await page.click('#btn-tut-skip');
+  await skipScenes(page);
   await expect(page.locator('#dateEl')).toContainText('星历');
+}
+
+/** 跳过剧情对话（遇到抉择时选第一项） */
+export async function skipScenes(page: Page, choice?: string): Promise<void> {
+  for (let i = 0; i < 80; i++) {
+    if (!(await page.locator('#scene').count())) return;
+    const ch = choice ? page.locator(`[data-choice="${choice}"]`) : page.locator('.scene-choice').first();
+    if (await ch.count()) { await ch.click(); await page.waitForTimeout(80); continue; }
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(60);
+  }
 }
 
 /** 在地图上布置一场与相邻敌城的战斗（测试夹具：直接调整状态使部队立即抵达） */

@@ -78,9 +78,12 @@ canvas.portrait { border: 2px solid #5a4f38; border-radius: 4px; background: #0c
 .toast.err { border-color: var(--red); color: #ffb0a8; }
 
 /* 游戏界面 */
-#topbar { position: absolute; left: 0; right: 0; top: 0; height: 46px; background: linear-gradient(#222938, #171b25); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; gap: 14px; z-index: 5; }
-#topbar .date { font-family: var(--serif); font-size: 20px; color: var(--gold2); min-width: 150px; }
-#topbar .res { display: flex; gap: 14px; }
+#topbar button, #topbar span, #topbar .date { white-space: nowrap; }
+#topbar { gap: 10px !important; position: absolute; left: 0; right: 0; top: 0; height: 46px; background: linear-gradient(#222938, #171b25); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; gap: 14px; z-index: 5; }
+#topbar .date { font-family: var(--serif); font-size: 18px; color: var(--gold2); min-width: 0; }
+#topbar .row { gap: 4px; }
+#topbar button.small { padding: 3px 8px; }
+#topbar .res { display: flex; gap: 10px; font-size: 13px; }
 #topbar .res span b { color: var(--gold2); font-weight: normal; }
 #topbar .spacer { flex: 1; }
 .speed button { padding: 4px 9px; }
@@ -121,12 +124,12 @@ kbd { background: #11151d; border: 1px solid #5a4f38; border-bottom-width: 2px; 
 .slot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* 剧情对话 */
-.scene-overlay { position: absolute; inset: 0; z-index: 60; background: radial-gradient(ellipse at 50% 30%, rgba(30,34,50,0.92), rgba(6,7,10,0.97)); cursor: pointer; }
+.scene-overlay { position: absolute; inset: 0; z-index: 60; background: radial-gradient(ellipse at 50% 30%, #222838, #07080c); cursor: pointer; }
 .scene-title { position: absolute; top: 56px; left: 0; right: 0; text-align: center; font-family: var(--serif); font-size: 34px; letter-spacing: 8px; color: var(--gold2); text-shadow: 0 2px 12px #000; }
 .scene-banner { position: absolute; top: 108px; left: 0; right: 0; text-align: center; color: var(--dim); letter-spacing: 6px; font-size: 14px; }
-.scene-port { position: absolute; bottom: 150px; width: 300px; display: flex; justify-content: center; pointer-events: none; }
+.scene-port { position: absolute; top: 148px; width: 300px; display: flex; justify-content: center; pointer-events: none; }
 .scene-port.left { left: 9%; } .scene-port.right { right: 9%; }
-.scene-img { width: 260px; height: auto; border: 2px solid #5a4f38; border-radius: 6px; box-shadow: 0 8px 30px #000b; transition: filter .2s, opacity .2s; }
+.scene-img { width: 230px; height: auto; border: 2px solid #5a4f38; border-radius: 6px; box-shadow: 0 8px 30px #000b; transition: filter .2s, opacity .2s; }
 .scene-img.dim { filter: brightness(0.45) saturate(0.7); opacity: 0.85; }
 .scene-panel { position: absolute; left: 12%; right: 12%; bottom: 28px; min-height: 140px; background: rgba(16,19,28,0.96); border: 1px solid var(--line); border-radius: 6px; padding: 14px 22px 12px; box-shadow: 0 -6px 30px #000a; }
 .scene-name { color: var(--gold2); font-family: var(--serif); font-size: 20px; min-height: 26px; letter-spacing: 2px; }
