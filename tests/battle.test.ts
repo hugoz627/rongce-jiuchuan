@@ -81,3 +81,41 @@ describe('战斗模拟', () => {
     }
   });
 });
+
+describe('全部武将技', () => {
+  const cluster = (b: Battle) => {
+    // 把敌方放在武将前方 70~150 像素范围内，保证范围技能有目标
+    const g = b.groups[0]!;
+    const hero = g.hero!;
+    let i = 0;
+    for (const e of b.alive[1]) { e.x = hero.x + 60 + (i % 12) * 6; e.y = hero.y + ((i * 7) % 60) - 30; i++; }
+    return { g, hero };
+  };
+  for (let id = 0; id < 36; id++) {
+    it(`技能 ${id} 可释放：消耗技力、进入冷却，并产生效果`, async () => {
+      const { SKILLS } = await import('../src/data/skills');
+      const sk = SKILLS[id]!;
+      const b = new Battle(setup([gen(1, 0, 600, { skills: [id], lv: 30, wu: 95, zhi: 95 })], [gen(2, 0, 900, { skills: [] })]));
+      b.aiSide = [false, false];
+      for (let i = 0; i < 20; i++) b.step(0.1);
+      const { g } = cluster(b);
+      // 让我方先受伤，便于验证治疗类
+      for (const e of b.alive[0]) if (!e.isHero) e.hp *= 0.5;
+      g.mp = g.maxMp = 500;
+      const foeHp = () => b.alive[1].reduce((a, e) => a + e.hp, 0);
+      const allyHp = () => b.alive[0].reduce((a, e) => a + e.hp, 0);
+      const f0 = foeHp();
+      const a0 = allyHp();
+      const mp0 = g.mp;
+      expect(b.castSkill(0, 0)).toBe(true);
+      expect(g.mp).toBeCloseTo(mp0 - sk.cost, 5);
+      expect(g.cds[0]).toBeCloseTo(sk.cd, 5);
+      expect(b.castSkill(0, 0)).toBe(false); // 冷却中
+      for (let i = 0; i < 20; i++) b.step(0.1);
+      const buffed = b.alive[0].some((e) => e.atkUp > 0 || e.defUp > 0 || e.spdUp > 0);
+      const debuffed = b.alive[1].some((e) => e.stun > 0 || e.slow > 0 || e.atkDn > 0 || e.defDn > 0 || e.dotT > 0);
+      const effect = foeHp() < f0 || allyHp() > a0 || buffed || debuffed || (sk.summon !== undefined && b.alive[0].some((e) => e.isSummon));
+      expect(effect).toBe(true);
+    });
+  }
+});
