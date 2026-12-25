@@ -8,6 +8,7 @@ import { FACTIONS } from '../data/factions';
 import { GENERALS } from '../data/generals';
 import { ITEMS } from '../data/items';
 import { SCENARIOS } from '../data/scenarios';
+import { CAST } from '../data/lore';
 import { UNITS } from '../data/units';
 
 export const DIFFICULTY_INFO: Record<Difficulty, { name: string; aiIncome: number; aiThink: number; aiTroops: number; playerGold: number; desc: string }> = {
@@ -121,13 +122,14 @@ export function createGame(scenarioId: number, player: number, difficulty: Diffi
   const generals: GeneralState[] = GENERALS.map((d) => ({
     id: d.id, name: d.name, faction: -1, loc: d.home, armyId: -1, status: 'hidden', captor: -1, lv: d.lv, exp: 0, wu: d.wu, zhi: d.zhi,
     maxHp: d.maxHp, maxMp: d.maxMp, loyalty: d.loyaltyBase, wuF: 0, zhiF: 0, grow: [d.grow[0], d.grow[1]], items: [-1, -1, -1],
-    skills: [...d.skills], unit: d.unit, troops: 0, formation: 0, acted: false, age: d.age, kills: 0, searchedIn: d.home,
+    skills: [...d.skills], unit: d.unit, troops: 0, formation: 0, acted: false, age: d.age, kills: 0, searchedIn: d.home, ambitionDone: false,
   }));
   const state: GameState = {
     version: SAVE_VERSION, scenarioId, seed: seed ?? sc.seed, rngState: 1, difficulty, player,
     year: sc.year, month: 1, day: 1, absDay: 0, cities, generals, factions, armies: [], nextArmyId: 1,
     itemLoc: ITEMS.map(() => ({ t: 'x' as const, id: -1 })), log: [], firedEvents: [], flags: {}, pendingChoices: [], ending: null,
     stats: { battles: 0, captures: 0, monthsPlayed: 0 }, startYear: sc.year, yearLimit: sc.yearLimit,
+    quests: [], pendingScenes: [], deliveries: [], captureLog: [], story: {},
   };
   // 君主入驻首府
   for (const f of sc.factions) {
@@ -151,6 +153,18 @@ export function createGame(scenarioId: number, player: number, difficulty: Diffi
       g.loyalty = Math.min(100, GENERALS[g.id]!.loyaltyBase + 8);
     } else {
       g.status = rng.chance(0.4) ? 'free' : 'hidden';
+    }
+  }
+  // 势力核心班底（样板人物）：固定归属，驻在离出身地最近的己方城池
+  for (const [fk, ids] of Object.entries(CAST)) {
+    const f = Number(fk);
+    if (!state.factions[f]!.alive) continue;
+    const own = ownerCities(state, f);
+    for (const id of ids) {
+      const g = generals[id]!;
+      const home = GENERALS[id]!.home;
+      const city = [...own].sort((a, b) => cityDistance(a.id, home) - cityDistance(b.id, home))[0]!;
+      g.faction = f; g.status = 'active'; g.loc = city.id; g.loyalty = 92;
     }
   }
   // 每个势力至少 4 名武将：从在野者中补

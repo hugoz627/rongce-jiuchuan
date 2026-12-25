@@ -53,6 +53,7 @@ export interface GeneralState {
   age: number;
   kills: number;
   searchedIn: number; // 在野武将位于哪座城（用于搜索）
+  ambitionDone: boolean; // 个人志向是否已达成
 }
 
 export interface FactionState {
@@ -110,6 +111,26 @@ export interface PendingChoice {
   ctx: Record<string, number>;
 }
 
+/** 任务实例（主线 / 个人 / 军情）。文本在创建时按局势解析并存档。 */
+export interface QuestState {
+  id: string; // 实例 id（军情任务带序号）
+  def: string; // 定义 id
+  layer: 'main' | 'personal' | 'dispatch';
+  status: 'active' | 'done' | 'failed';
+  startAbs: number;
+  deadlineAbs: number; // 0 表示无时限
+  endAbs: number;
+  params: Record<string, number>;
+  base: Record<string, number>; // 开始时的基线（击破数、占城数等）
+  title: string;
+  desc: string;
+  result?: string;
+}
+
+export interface DeliveryRecord { faction: number; city: number; gold: number; food: number; reserve: number; abs: number; army: number }
+export interface CaptureRecord { by: number; from: number; city: number; abs: number }
+export interface PendingScene { id: string; ctx: Record<string, number> }
+
 export interface GameState {
   version: number;
   scenarioId: number;
@@ -135,7 +156,12 @@ export interface GameState {
   stats: { battles: number; captures: number; monthsPlayed: number };
   startYear: number;
   yearLimit: number;
+  quests: QuestState[];
+  pendingScenes: PendingScene[];
+  deliveries: DeliveryRecord[];
+  captureLog: CaptureRecord[];
+  story: Record<string, number>; // 剧情标记与选择（独立于 flags，便于旧档升级）
 }
 
 export const DAYS_PER_MONTH = 30;
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;

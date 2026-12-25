@@ -8,7 +8,7 @@ import { UNITS } from '../src/data/units';
 import { FORMATIONS } from '../src/data/formations';
 import { ITEMS } from '../src/data/items';
 import { EVENTS } from '../src/data/events';
-import { portraitSpec, signature } from '../src/ui/portrait';
+import { designOf, signatureOf } from '../src/data/portraits';
 
 describe('内容数据规模与完整性', () => {
   it('武将 ≥120 且名字唯一', () => {
@@ -24,7 +24,7 @@ describe('内容数据规模与完整性', () => {
     }
   });
   it('头像五官组合互不相同', () => {
-    const sigs = new Set(GENERALS.map((g) => signature(portraitSpec(g.id))));
+    const sigs = new Set(GENERALS.map((g) => signatureOf(designOf(g.id))));
     expect(sigs.size).toBe(GENERALS.length);
   });
   it('40 座城池、路网连通、至少 8 个势力', () => {

@@ -10,6 +10,7 @@ import { UNITS } from '../data/units';
 import { Battle, BattleResult, BattleSetup, BGeneral } from './battle';
 import { autoBattle } from './battleAI';
 import { gainExp } from './generals';
+import { bondBonus, traitMods } from './lore';
 import { captureGeneral, checkFactions } from './politics';
 import { CmdResult } from './economy';
 
@@ -139,6 +140,12 @@ function removeArmy(s: GameState, a: ArmyState): void {
   s.armies = s.armies.filter((x) => x.id !== a.id);
 }
 
+/** 仅供测试：让某支部队立即入城（触发送达记录） */
+export function enterCityForTest(s: GameState, armyId: number, cityId: number): void {
+  const a = s.armies.find((x) => x.id === armyId);
+  if (a) enterCity(s, a, cityId);
+}
+
 function enterCity(s: GameState, a: ArmyState, cityId: number): void {
   const c = s.cities[cityId]!;
   for (const id of a.generals) {
@@ -149,6 +156,10 @@ function enterCity(s: GameState, a: ArmyState, cityId: number): void {
     // 兵力超过上限的部分回补预备
   }
   c.gold += a.cargo.gold; c.food += a.cargo.food; c.reserve += a.cargo.reserve;
+  if (a.cargo.gold || a.cargo.food || a.cargo.reserve) {
+    s.deliveries.push({ faction: a.faction, city: cityId, gold: a.cargo.gold, food: a.cargo.food, reserve: a.cargo.reserve, abs: s.absDay, army: a.id });
+    if (s.deliveries.length > 300) s.deliveries.splice(0, s.deliveries.length - 300);
+  }
   if (c.governor < 0) {
     const gs = a.generals.map((id) => s.generals[id]!).filter((g) => g.status === 'active');
     if (gs.length) c.governor = gs.sort((x, y) => y.zhi - x.zhi)[0]!.id;
@@ -239,10 +250,13 @@ function arriveAtEnemyCity(s: GameState, a: ArmyState, node: number): PendingBat
 }
 
 // ---------- 战斗构建 ----------
-function toBG(s: GameState, g: GeneralState): BGeneral {
+function toBG(s: GameState, g: GeneralState, mates: number[] = []): BGeneral {
+  const tm = traitMods(g.id);
+  const bond = bondBonus(g.id, mates);
   return {
     id: g.id, name: g.name, wu: effWu(s, g), zhi: effZhi(s, g), lv: g.lv, maxHp: effMaxHp(s, g), maxMp: effMaxMp(s, g), unit: g.unit,
     troops: g.troops, formation: g.formation, skills: [...g.skills], spdBonus: itemBonus(s, g).spd,
+    atkMul: bond + tm.atk, defMul: bond + tm.def, moraleBonus: tm.morale, mpRegen: tm.mpRegen,
   };
 }
 
@@ -302,8 +316,10 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   // 玩家方永远在左；若双方都不是玩家，攻方在左
   let swap = false;
   if (facB === s.player && facA !== s.player) swap = true;
-  const sideA = { faction: facA, generals: gensA.map((g) => toBG(s, g)), player: facA === s.player };
-  const bgB = gensB.map((g) => toBG(s, g));
+  const idsA = gensA.map((g) => g.id);
+  const idsB = gensB.map((g) => g.id);
+  const sideA = { faction: facA, generals: gensA.map((g) => toBG(s, g, idsA)), player: facA === s.player };
+  const bgB = gensB.map((g) => toBG(s, g, idsB));
   if (militiaTroops > 0) bgB.push({ id: -1, name: '守城民兵', wu: 50, zhi: 40, lv: 1, maxHp: 90, maxMp: 0, unit: 0, troops: militiaTroops, formation: 0, skills: [], spdBonus: 0 });
   const sideB = { faction: facB, generals: bgB, player: facB === s.player };
   const sides: [typeof sideA, typeof sideB] = swap ? [sideB, sideA] : [sideA, sideB];
@@ -347,7 +363,7 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
     g.troops = Math.max(0, Math.min(g.troops, gr.troops));
     const win = sideOf(gr.id) === winSide;
     g.kills += gr.kills;
-    gainExp(s, g, 22 + gr.kills / 12 + gr.heroKills * 25 + (win ? 40 : 12));
+    gainExp(s, g, (22 + gr.kills / 12 + gr.heroKills * 25 + (win ? 40 : 12)) * (1 + traitMods(g.id).exp));
   }
   // 俘虏判定
   const captured: GeneralState[] = [];
@@ -437,6 +453,8 @@ export function captureCity(s: GameState, cityId: number, a: ArmyState): void {
   c.building = null;
   c.governor = -1;
   s.stats.captures++;
+  s.captureLog.push({ by: newOwner, from: old, city: cityId, abs: s.absDay });
+  if (s.captureLog.length > 400) s.captureLog.splice(0, s.captureLog.length - 400);
   enterCity(s, a, cityId);
   s.factions[old]!.hostility[newOwner] = (s.factions[old]!.hostility[newOwner] ?? 0) + 1;
   addLog(s, `${FACTIONS[newOwner]!.name}占领了${cityDef(cityId).name}。`, 'war', newOwner, cityId);

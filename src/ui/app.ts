@@ -17,6 +17,9 @@ import { openCityPanel, openExpedition, openFactionList, openGeneralList, openGe
 import { FACTIONS } from '../data/factions';
 import { CITIES } from '../data/map';
 import { SCENARIOS } from '../data/scenarios';
+import { openQuestPanel, showScene } from './story';
+import { monthlyStory } from '../core/quests';
+import { loreOf } from '../data/lore';
 import { UNITS } from '../data/units';
 import { portrait } from './portrait';
 import { Difficulty } from '../core/types';
@@ -50,6 +53,8 @@ export class App implements AppApi {
   mapFrameTime = 0;
   ended = false;
   choicePrevSpeed = 0;
+  logSeen = 0;
+  sceneBusy = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -92,6 +97,7 @@ export class App implements AppApi {
     const fixed = (window as any).__rongceSeed as number | undefined; // 测试可固定种子
     const seed = fixed ?? ((Date.now() & 0x3fffffff) ^ (scenarioId * 7919));
     const s = createGame(scenarioId, faction, diff, seed);
+    monthlyStory(s); // 苍岚国：序章场景随开局出现
     this.loadState(s);
     if (!this.settings.tutorialDone) this.startTutorial();
   }
@@ -100,6 +106,8 @@ export class App implements AppApi {
     this.state = s;
     for (const a of s.armies) a.engaged = false; // 读档后重新判定遭遇，避免遗留的战斗锁定
     this.ended = !!s.ending;
+    this.logSeen = s.log.length;
+    this.sceneBusy = false;
     this.battleQueue = [];
     this.handling = false;
     this.battleView?.destroy();
@@ -113,6 +121,7 @@ export class App implements AppApi {
     this.mapView.selectedArmy = -1;
     this.sideKey = '';
     this.refresh();
+    if (!s.pendingScenes.length && !s.story.started) monthlyStory(s); // 旧档升级后补发序章
     if (s.ending) this.showEnding();
     else this.drainChoices();
   }
@@ -141,6 +150,7 @@ export class App implements AppApi {
       h('div', { class: 'row' },
         h('button', { class: 'small', id: 'btn-city', onclick: () => this.openCurrentCity() }, '内政 (C)'),
         h('button', { class: 'small', id: 'btn-gens', onclick: () => openGeneralList(this) }, '武将 (G)'),
+        h('button', { class: 'small', id: 'btn-quests', onclick: () => openQuestPanel(this) }, '任务 (Q)'),
         h('button', { class: 'small', id: 'btn-facs', onclick: () => openFactionList(this) }, '势力 (F)'),
         h('button', { class: 'small', id: 'btn-save', onclick: () => openSaveDialog(this, 'save') }, '存档'),
         h('button', { class: 'small', id: 'btn-loadg', onclick: () => openSaveDialog(this, 'load') }, '读档'),
@@ -201,6 +211,7 @@ export class App implements AppApi {
     this.resEl.append(
       h('span', {}, h('span', { class: 'fdot', style: { background: f.color } }), f.name), h('span', {}, '城 ', h('b', {}, String(my.length))), h('span', {}, '金 ', h('b', {}, fmt(gold))),
       h('span', {}, '粮 ', h('b', {}, fmt(food))), h('span', {}, '兵 ', h('b', {}, fmt(troops))));
+    this.announceLog();
     this.renderLog();
     this.renderSide();
   }
@@ -285,7 +296,7 @@ export class App implements AppApi {
 
   // ---------- 主循环 ----------
   blocked(): boolean {
-    return !!this.battleView || this.handling || !!this.root.querySelector('.modal-bg') || !!this.root.querySelector('.endscreen') || !!this.root.querySelector('.coach');
+    return !!this.battleView || this.handling || this.sceneBusy || !!this.root.querySelector('.scene-overlay') || !!this.root.querySelector('.modal-bg') || !!this.root.querySelector('.endscreen') || !!this.root.querySelector('.coach');
   }
 
   loop(now: number): void {
@@ -303,6 +314,7 @@ export class App implements AppApi {
       }
       if (!this.battleView) {
         this.mapView.render(now);
+        if (this.state.pendingScenes.length && !this.sceneBusy && !this.handling && !this.root.querySelector('.modal-bg') && !this.root.querySelector('.coach') && !this.root.querySelector('.endscreen')) void this.drainScenes();
         // 每日刷新顶栏（轻量）
         if (this.state.absDay !== this.mapFrameTime) { this.mapFrameTime = this.state.absDay; this.refresh(); }
       }
@@ -335,6 +347,34 @@ export class App implements AppApi {
     if (pb.armyB !== undefined) { const b = armyOf(s, pb.armyB); if (b && b.faction === s.player) return true; }
     if (pb.cityId !== undefined && s.cities[pb.cityId]!.owner === s.player) return true;
     return false;
+  }
+
+  async drainScenes(): Promise<void> {
+    if (this.sceneBusy) return;
+    this.sceneBusy = true;
+    const prev = this.speed;
+    try {
+      while (this.state.pendingScenes.length && !this.battleView) {
+        const ps = this.state.pendingScenes.shift()!;
+        this.setSpeed(0);
+        await showScene(this, ps.id, ps.ctx);
+      }
+    } finally {
+      this.sceneBusy = false;
+      if (prev > 0 && !this.state.ending) this.setSpeed(prev);
+      this.sideKey = '';
+      this.refresh();
+    }
+  }
+
+  /** 把新增的任务/志向日志以提示条形式告知玩家 */
+  announceLog(): void {
+    const s = this.state;
+    for (let i = this.logSeen; i < s.log.length; i++) {
+      const t = s.log[i]!.text;
+      if (/^【(任务|军情|抉择|结局)/.test(t) || t.includes('志向达成')) this.toast(t);
+    }
+    this.logSeen = s.log.length;
   }
 
   drainChoices(): void {
@@ -381,6 +421,7 @@ export class App implements AppApi {
       this.setSpeed(0);
       audio.sfx('horn');
       const m = modal(this.root, setup.title, h('div', { class: 'col' },
+        (() => { const lead = setup.sides[my].generals.find((g) => g.id >= 0); return lead ? h('div', { style: { fontFamily: 'var(--serif)', fontSize: '16px', color: '#f0d68a' } }, `「${loreOf(lead.id).lines.sortie}」——${lead.name}`) : null; })(),
         h('div', { class: 'dim' }, setup.kind === 'siege' ? `守方据城墙与箭塔，攻方需先攻破城门。${setup.siege!.defenderSide === my ? '你是守军。' : '你是攻军。'}` : '野外遭遇，双方列阵对冲。'),
         h('div', { class: 'row', style: { alignItems: 'stretch' } }, mk(0), mk(1))), {
         width: 760, id: 'battle-prompt', closable: false,
@@ -471,6 +512,7 @@ export class App implements AppApi {
     else if (k === '1') this.setSpeed(1); else if (k === '2') this.setSpeed(2); else if (k === '3') this.setSpeed(4); else if (k === '4') this.setSpeed(8);
     else if (k === 'c' || k === 'C') this.openCurrentCity();
     else if (k === 'g' || k === 'G') openGeneralList(this);
+    else if (k === 'q' || k === 'Q') openQuestPanel(this);
     else if (k === 'f' || k === 'F') openFactionList(this);
     else if (k === 'Tab') {
       e.preventDefault();

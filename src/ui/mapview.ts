@@ -4,6 +4,7 @@ import { FACTIONS } from '../data/factions';
 import { buildTerrain } from './terrain';
 import { armyPos, armyTroops } from '../core/campaign';
 import { generalsInCity } from '../core/world';
+import { questTargets } from '../core/quests';
 
 export class MapView {
   canvas: HTMLCanvasElement;
@@ -265,8 +266,29 @@ export class MapView {
     }
     // 城池
     for (const ct of CITIES) this.drawCity(g, s, ct.id, time);
+    // 任务目标标记
+    const qt = questTargets(s);
+    for (const id of qt.cities) {
+      const ct = CITIES[id]!;
+      const bob = Math.sin(time / 260 + id) * 4;
+      g.save(); g.translate(ct.x, ct.y - 58 + bob);
+      g.fillStyle = '#f0c850'; g.strokeStyle = '#2a1a05'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(0, -17); g.lineTo(14, 0); g.lineTo(0, 17); g.lineTo(-14, 0); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#2a1a05'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 0, 1);
+      g.restore();
+      g.strokeStyle = 'rgba(240,200,80,0.7)'; g.lineWidth = 3; g.setLineDash([6, 6]);
+      g.beginPath(); g.arc(ct.x, ct.y - 2, 46 + Math.sin(time / 300) * 2, 0, 7); g.stroke(); g.setLineDash([]);
+    }
     // 部队
     for (const a of s.armies) this.drawArmy(g, s, a.id, time);
+    for (const id of qt.armies) {
+      const a = s.armies.find((x) => x.id === id);
+      if (!a) continue;
+      const p = armyPos(a);
+      g.strokeStyle = '#f0c850'; g.lineWidth = 3; g.setLineDash([5, 4]);
+      g.beginPath(); g.arc(p.x, p.y, 30 + Math.sin(time / 200) * 3, 0, 7); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#f0c850'; g.beginPath(); g.moveTo(p.x, p.y - 44); g.lineTo(p.x + 8, p.y - 34); g.lineTo(p.x, p.y - 24); g.lineTo(p.x - 8, p.y - 34); g.closePath(); g.fill();
+    }
     g.restore();
     // 标签（屏幕空间，保证清晰）
     g.textAlign = 'center';

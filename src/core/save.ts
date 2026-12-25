@@ -34,6 +34,7 @@ export function validateState(st: any): string | null {
   if (!Array.isArray(st.cities) || st.cities.length !== CITIES.length) return '城池数据缺失或数量不符';
   if (!Array.isArray(st.generals) || st.generals.length !== GENERALS.length) return '武将数据缺失或数量不符';
   if (!Array.isArray(st.factions) || st.factions.length !== FACTIONS.length) return '势力数据缺失或数量不符';
+  for (const k of ['quests', 'pendingScenes', 'deliveries', 'captureLog']) if (st[k] !== undefined && !Array.isArray(st[k])) return `任务数据损坏（${k}）`;
   if (!Array.isArray(st.armies) || !Array.isArray(st.log) || !Array.isArray(st.itemLoc) || st.itemLoc.length !== ITEMS.length) return '存档结构不完整';
   if (!isNum(st.year) || !isNum(st.month) || !isNum(st.day) || !isNum(st.rngState) || !isNum(st.player)) return '时间或随机数数据损坏';
   if (st.player < 0 || st.player >= FACTIONS.length) return '玩家势力无效';
@@ -66,8 +67,18 @@ export function deserialize(text: string): LoadResult {
   return { ok: true, state, meta: env.meta as SaveMeta };
 }
 
-/** 版本迁移占位：当前只有 v1 */
-function migrate(state: GameState, _from: number): GameState {
+/** 版本迁移：v1 → v2 增加任务、剧情、羁绊相关字段。旧档读入后主线（苍岚国）会从序章开始。 */
+function migrate(state: GameState, from: number): GameState {
+  const st = state as any;
+  if (from < 2) {
+    st.quests = Array.isArray(st.quests) ? st.quests : [];
+    st.pendingScenes = Array.isArray(st.pendingScenes) ? st.pendingScenes : [];
+    st.deliveries = Array.isArray(st.deliveries) ? st.deliveries : [];
+    st.captureLog = Array.isArray(st.captureLog) ? st.captureLog : [];
+    st.story = st.story && typeof st.story === 'object' ? st.story : {};
+    for (const g of st.generals) if (typeof g.ambitionDone !== 'boolean') g.ambitionDone = false;
+    for (const a of st.armies) if (typeof a.noBattleUntil !== 'number') a.noBattleUntil = 0;
+  }
   state.version = SAVE_VERSION;
   return state;
 }

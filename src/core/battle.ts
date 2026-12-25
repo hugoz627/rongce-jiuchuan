@@ -26,6 +26,10 @@ export interface BGeneral {
   skills: number[];
   spdBonus: number;
   female?: boolean;
+  atkMul?: number; // 羁绊与性格带来的攻击倍率加成（如 0.07 = +7%）
+  defMul?: number;
+  moraleBonus?: number;
+  mpRegen?: number;
 }
 export interface BSide {
   faction: number;
@@ -121,6 +125,8 @@ export class Battle {
   dying: Ent[] = [];
   fx: Fx[] = [];
   events: string[] = [];
+  /** 人物台词事件：由界面按人物设定取词展示 */
+  speeches: Array<{ gi: number; kind: 'enter' | 'skill' | 'fall' }> = [];
   gate: GateState | null = null;
   result: BattleResult | null = null;
   aiSide: [boolean, boolean] = [true, false];
@@ -149,7 +155,7 @@ export class Battle {
       this.initialTroops[side] = setup.sides[side].generals.reduce((a, g) => a + g.troops, 0);
       setup.sides[side].generals.forEach((gen) => {
         const g: Group = {
-          idx: this.groups.length, side, gen, status: 'queued', slot: -1, order: 'advance', heroOrder: 'follow', morale: 70 + Math.min(20, (gen.lv + gen.wu / 10) * 0.8),
+          idx: this.groups.length, side, gen, status: 'queued', slot: -1, order: 'advance', heroOrder: 'follow', morale: 70 + Math.min(20, (gen.lv + gen.wu / 10) * 0.8) + (gen.moraleBonus ?? 0),
           routed: false, hero: null, ents: [], per: this.per, startTroops: gen.troops, sprites0: 0, kills: 0, heroKills: 0,
           mp: gen.maxMp * 0.6, maxMp: gen.maxMp, cds: gen.skills.map(() => 0), heroDown: false, heroFled: false, enterT: 0,
         };
@@ -204,8 +210,8 @@ export class Battle {
     const rows = Math.max(1, Math.min(10, Math.round(bh / 11)));
     const spacingX = 12;
     const tm = this.terrainMods;
-    const atkMul = (1 + (gen.wu - 60) / 200 + gen.lv * 0.005) * fm.atk * (u.cavalry ? tm.cavAtk : 1) * (u.ranged ? tm.rangedAtk : 1);
-    const defMul = (1 + (gen.zhi - 60) / 300) * fm.def * tm.def;
+    const atkMul = (1 + (gen.wu - 60) / 200 + gen.lv * 0.005 + (gen.atkMul ?? 0)) * fm.atk * (u.cavalry ? tm.cavAtk : 1) * (u.ranged ? tm.rangedAtk : 1);
+    const defMul = (1 + (gen.zhi - 60) / 300 + (gen.defMul ?? 0)) * fm.def * tm.def;
     const spdMul = fm.spd * tm.spd * (u.cavalry ? tm.cavSpd : 1) * (1 + gen.spdBonus / 100);
     const rangeMul = u.ranged ? tm.rangedRange : 1;
     const k = this.k;
@@ -224,6 +230,7 @@ export class Battle {
     const hy = bandY + bh / 2;
     const hero = this.makeHero(g, u, hx, hy, spdMul, rangeMul, fm.def);
     g.hero = hero;
+    this.speeches.push({ gi: g.idx, kind: 'enter' });
     g.ents.push(hero);
     this.alive[g.side].push(hero);
     if (!initial) {
@@ -249,7 +256,7 @@ export class Battle {
     e.isHero = true;
     e.hp = hp;
     e.maxHp = hp;
-    e.atk = 8 + gen.wu * 0.55 + gen.lv * 0.4;
+    e.atk = (8 + gen.wu * 0.55 + gen.lv * 0.4) * (1 + (gen.atkMul ?? 0));
     e.def = (12 + gen.wu * 0.2 + gen.lv) * fdef;
     e.cd = Math.max(0.7, u.cd * 0.8);
     e.cdLeft = 0;
@@ -286,7 +293,7 @@ export class Battle {
     for (const g of this.groups) {
       if (g.status !== 'active') continue;
       if (g.hero && !g.hero.dead && !g.hero.fled) {
-        g.mp = Math.min(g.maxMp, g.mp + (1.4 + g.gen.zhi * 0.012) * dt);
+        g.mp = Math.min(g.maxMp, g.mp + (1.4 + g.gen.zhi * 0.012) * (1 + (g.gen.mpRegen ?? 0)) * dt);
         for (let i = 0; i < g.cds.length; i++) g.cds[i] = Math.max(0, g.cds[i]! - dt);
       }
     }
@@ -591,6 +598,7 @@ export class Battle {
 
   private onDeath(att: Ent | null, tgt: Ent, attSide: 0 | 1): void {
     const g = this.groups[tgt.gi]!;
+    if (tgt.isHero) this.speeches.push({ gi: tgt.gi, kind: 'fall' });
     if (!tgt.isSummon) g.morale -= tgt.isHero ? 38 : 0.9 * (10 / this.per) * 1.0 + 0.1;
     if (att) {
       const ag = this.groups[att.gi]!;
@@ -756,6 +764,7 @@ export class Battle {
     g.mp -= sk.cost;
     g.cds[slot] = sk.cd;
     this.events.push('skill');
+    this.speeches.push({ gi, kind: 'skill' });
     const hero = g.hero;
     const hits = sk.hits ?? 1;
     // 视觉

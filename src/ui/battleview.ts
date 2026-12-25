@@ -4,10 +4,12 @@ import { FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
 import { SKILLS } from '../data/skills';
 import { FORMATIONS } from '../data/formations';
-import { sprite, SP_H, SP_W } from './sprites';
+import { sprite, HERO_DIMS, SOLDIER_DIMS, HeroLook, weaponForHero } from './sprites';
+import { GENERALS } from '../data/generals';
 import { bar, clear, h } from './dom';
 import { portrait } from './portrait';
 import { audio } from './audio';
+import { loreOf } from '../data/lore';
 
 export interface BattleOpts {
   quality: 'low' | 'medium' | 'high';
@@ -55,6 +57,8 @@ export class BattleView {
   keyHandler: (e: KeyboardEvent) => void;
   resizeHandler: () => void;
   eventBudget = 0;
+  bubbles: Array<{ gi: number; text: string; t: number; dur: number }> = [];
+  lastSpeak = new Map<number, number>();
   lastFlash = 0;
 
   constructor(root: HTMLElement, battle: Battle, opts: BattleOpts) {
@@ -78,6 +82,21 @@ export class BattleView {
     audio.sfx('horn');
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.loop(t));
+  }
+
+  private looks = new Map<number, HeroLook>();
+  lookOf(gp: Group): HeroLook {
+    let l = this.looks.get(gp.idx);
+    if (!l) {
+      const def = GENERALS[gp.gen.id];
+      const arch = def?.arch ?? 'B';
+      const unitCav = gp.gen.unit === 5 || gp.gen.unit === 6;
+      const mounted = unitCav || ((arch === 'C' || arch === 'L' || arch === 'W' || arch === 'B') && gp.gen.id % 3 !== 0);
+      const col = FACTIONS[this.battle.setup.sides[gp.side].faction]!.color;
+      l = { id: gp.gen.id, ch: gp.gen.name[0] ?? '将', weapon: weaponForHero(arch, gp.gen.id), mounted, cape: col };
+      this.looks.set(gp.idx, l);
+    }
+    return l;
   }
 
   mySide(): 0 | 1 {
@@ -316,6 +335,23 @@ export class BattleView {
   }
 
   playEvents(): void {
+    const sp = this.battle.speeches;
+    if (sp.length) {
+      for (const q of sp) {
+        const g = this.battle.groups[q.gi]!;
+        if (g.gen.id < 0) continue;
+        const last = this.lastSpeak.get(q.gi) ?? -99;
+        const now = this.battle.time;
+        if (q.kind === 'skill' && (now - last < 7 || Math.random() < 0.4)) continue;
+        if (q.kind === 'enter' && now > 1 && now - last < 3) continue;
+        this.lastSpeak.set(q.gi, now);
+        const text = loreOf(g.gen.id).lines[q.kind];
+        this.bubbles = this.bubbles.filter((b) => b.gi !== q.gi);
+        this.bubbles.push({ gi: q.gi, text, t: 0, dur: q.kind === 'fall' ? 3.2 : 2.6 });
+        if (this.bubbles.length > 4) this.bubbles.shift();
+      }
+      sp.length = 0;
+    }
     const ev = this.battle.events;
     if (ev.length) {
       const seen = new Set<string>();
@@ -417,53 +453,103 @@ export class BattleView {
     const dyingCap = q === 'low' ? 20 : 120;
     let di = 0;
     const my = this.mySide();
+    const U = sc * 0.6; // 精灵逻辑单位 → 屏幕像素
+    const labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number }> = [];
     for (const e of b.dying) {
       if (di++ > dyingCap) break;
       const gp = b.groups[e.gi]!;
       const col = FACTIONS[b.setup.sides[gp.side].faction]!.color;
       const dir = (e.side === 0 ? 1 : -1) as 1 | -1;
-      const sp = sprite(e.unit, col, 0, dir, false, e.isHero, false);
-      const k = e.deadT / 0.9;
-      g.globalAlpha = Math.max(0, 0.9 - k);
+      const look = e.isHero ? this.lookOf(gp) : null;
+      const sp = sprite(e.unit, col, { kind: 'idle', frame: 0 }, dir, false, look);
+      const dm = look ? HERO_DIMS : SOLDIER_DIMS;
+      const k = Math.min(1, e.deadT / 0.9);
+      const fall = Math.min(1, e.deadT / 0.28);
+      g.globalAlpha = Math.max(0, 1 - Math.max(0, k - 0.45) / 0.55);
       const x = ox + e.x * sc;
-      const y = oy + e.y * ys + k * 4;
-      g.save(); g.translate(x, y); g.rotate((e.side === 0 ? -1 : 1) * k * 1.3);
-      const w = SP_W * sc * 0.8; const hh = SP_H * sc * 0.8;
-      g.drawImage(sp, -w / 2, -hh + 6 * sc, w, hh);
+      const y = oy + e.y * ys;
+      g.save(); g.translate(x, y); g.rotate((e.side === 0 ? -1 : 1) * fall * 1.45); g.translate(0, fall * 2);
+      g.drawImage(sp, -dm.W * U / 2, -dm.FOOT * U, dm.W * U, dm.H * U);
       g.restore();
     }
     g.globalAlpha = 1;
-    const anim = performance.now() / 180;
+    const anim = performance.now() / 1000;
     for (const e of list) {
       const gp = b.groups[e.gi]!;
       const col = FACTIONS[b.setup.sides[gp.side].faction]!.color;
       const dir = (e.side === 0 ? 1 : -1) as 1 | -1;
       const moving = Math.abs(e.x - e.px) + Math.abs(e.y - e.py) > 0.05;
-      const frame = moving ? (Math.floor(anim + e.anim) & 1) : 0;
-      const sp = sprite(e.unit, col, frame, dir, e.hit > 0 && q !== 'low', e.isHero, e.atkAnim > 0);
+      let pose: { kind: 'walk' | 'attack' | 'idle'; frame: number };
+      if (e.atkAnim > 0) pose = { kind: 'attack', frame: Math.min(2, Math.floor((1 - e.atkAnim / 0.22) * 3)) };
+      else if (moving) pose = { kind: 'walk', frame: Math.floor((anim * (e.isHero ? 6 : 8) + e.anim) % 4) };
+      else pose = { kind: 'idle', frame: 0 };
+      const look = e.isHero ? this.lookOf(gp) : null;
+      const sp = sprite(e.unit, col, pose, dir, e.hit > 0 && q !== 'low', look);
+      const dm = look ? HERO_DIMS : SOLDIER_DIMS;
       const ix = e.px + (e.x - e.px) * alpha;
       const iy = e.py + (e.y - e.py) * alpha;
       const x = ox + ix * sc;
       const y = oy + iy * ys;
-      const sz = e.isHero ? 1.15 : 0.9;
-      const w = SP_W * sc * sz;
-      const hh = SP_H * sc * sz;
       if (e.stun > 0) g.globalAlpha = 0.75;
-      g.drawImage(sp, x - w / 2, y - hh + 6 * sc, w, hh);
-      if (e.stun > 0) g.globalAlpha = 1;
+      g.drawImage(sp, x - dm.W * U / 2, y - dm.FOOT * U, dm.W * U, dm.H * U);
+      if (e.stun > 0) { g.globalAlpha = 1; g.fillStyle = '#ffe28a'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillText('✦', x, y - dm.FOOT * U * 0.8); }
       if (e.isHero) {
-        const bw = 44;
-        g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - bw / 2 - 1, y - hh - 8, bw + 2, 6);
-        g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - bw / 2, y - hh - 7, bw * Math.max(0, e.hp / e.maxHp), 4);
-        g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif'; g.textAlign = 'center';
-        g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.9)'; g.strokeText(gp.gen.name, x, y - hh - 12);
-        g.fillStyle = gp.idx === this.selected ? '#ffe28a' : '#fff'; g.fillText(gp.gen.name, x, y - hh - 12);
-        if (gp.idx === this.selected) { g.strokeStyle = 'rgba(255,226,138,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y + 3, 16, 6, 0, 0, 7); g.stroke(); }
+        const topY = y - (look!.mounted ? 62 : 52) * U;
+        const bw = 46;
+        g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - bw / 2 - 1, y + 4, bw + 2, 6);
+        g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - bw / 2, y + 5, bw * Math.max(0, e.hp / e.maxHp), 4);
+        g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+        labels.push({ x, y: Math.max(14, topY - 6), text: gp.gen.name, sel: gp.idx === this.selected, w: g.measureText(gp.gen.name).width + 8 });
+        if (gp.idx === this.selected) { g.strokeStyle = 'rgba(255,226,138,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y + 2, 22, 7, 0, 0, 7); g.stroke(); }
       } else if (q === 'high' && e.hp < e.maxHp * 0.55) {
+        const hh = 30 * U;
         g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x - 7, y - hh - 1, 14, 3);
         g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - 6.5, y - hh - 0.5, 13 * Math.max(0, e.hp / e.maxHp), 2);
       }
-      if (e.dotT > 0 && q !== 'low') { g.fillStyle = 'rgba(120,255,80,0.8)'; g.fillRect(x - 1, y - hh * 0.5, 2, 2); }
+      if (e.dotT > 0 && q !== 'low') { g.fillStyle = 'rgba(120,255,80,0.8)'; g.fillRect(x - 1, y - 14 * U, 2, 2); }
+    }
+    // 武将名牌：按 y 排序后逐个避让，保证互不重叠
+    labels.sort((p, r) => p.y - r.y);
+    const placed: Array<{ x: number; y: number; w: number }> = [];
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const l of labels) {
+      let ly = l.y;
+      for (let tries = 0; tries < 12; tries++) {
+        const hit = placed.find((p) => Math.abs(p.x - l.x) < (p.w + l.w) / 2 && Math.abs(p.y - ly) < 16);
+        if (!hit) break;
+        ly = hit.y - 16;
+      }
+      ly = Math.max(12, ly);
+      placed.push({ x: l.x, y: ly, w: l.w });
+      g.fillStyle = 'rgba(12,14,20,0.72)'; g.beginPath(); g.roundRect(l.x - l.w / 2, ly - 8, l.w, 16, 4); g.fill();
+      g.strokeStyle = l.sel ? '#ffe28a' : 'rgba(217,180,91,0.55)'; g.lineWidth = 1; g.stroke();
+      g.fillStyle = l.sel ? '#ffe28a' : '#f4efe0'; g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+      g.fillText(l.text, l.x, ly + 0.5);
+    }
+    g.textBaseline = 'alphabetic';
+    // 台词气泡（跟随武将名牌，互相避让）
+    const bd = 1 / 60;
+    for (const bb of this.bubbles) bb.t += this.paused ? 0 : bd * Math.max(1, this.speed);
+    this.bubbles = this.bubbles.filter((bb) => bb.t < bb.dur);
+    const bplaced: Array<{ x: number; y: number; w: number }> = [];
+    for (const bb of this.bubbles) {
+      const grp = b.groups[bb.gi]!;
+      const lab = placed.find((_, i) => labels[i] && labels[i]!.text === grp.gen.name);
+      const hero = grp.hero;
+      if (!lab || !hero) continue;
+      g.font = '14px "KaiTi","STKaiti","Noto Serif CJK SC","Microsoft YaHei",serif';
+      const txt = '「' + bb.text + '」';
+      const w = g.measureText(txt).width + 18;
+      let by = lab.y - 30;
+      for (let k = 0; k < 8; k++) { const hit = bplaced.find((p) => Math.abs(p.x - lab.x) < (p.w + w) / 2 && Math.abs(p.y - by) < 26); if (!hit) break; by = hit.y - 28; }
+      bplaced.push({ x: lab.x, y: by, w });
+      const a = Math.min(1, (bb.dur - bb.t) * 2, bb.t * 6);
+      g.globalAlpha = a;
+      g.fillStyle = 'rgba(244,236,214,0.96)'; g.strokeStyle = 'rgba(40,30,10,0.9)'; g.lineWidth = 1.2;
+      g.beginPath(); g.roundRect(lab.x - w / 2, by - 13, w, 26, 6); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(lab.x - 5, by + 12.5); g.lineTo(lab.x, by + 19); g.lineTo(lab.x + 5, by + 12.5); g.fill();
+      g.fillStyle = '#2a2014'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, lab.x, by + 0.5);
+      g.globalAlpha = 1; g.textBaseline = 'alphabetic';
     }
     // 特效
     const maxFx = q === 'low' ? 40 : q === 'medium' ? 120 : 260;

@@ -20,6 +20,8 @@ import { ITEMS } from '../data/items';
 import { FACTIONS } from '../data/factions';
 import { CITIES, NEIGHBORS, roadLength } from '../data/map';
 import { GENERALS } from '../data/generals';
+import { LORE, TRAIT_DESC, loreOf, RelKind } from '../data/lore';
+import { ambitionProgress } from '../core/lore';
 
 const facName = { barracks: '兵营', stable: '马厩', forge: '工坊', academy: '书院' } as const;
 const facDesc = {
@@ -310,8 +312,26 @@ export function openExpedition(app: AppApi, fromId: number, target?: number): Mo
 }
 
 // ================= 武将详情 =================
+const REL_NAME: Record<RelKind, string> = { kin: '亲族', mentor: '师徒', comrade: '同袍', feud: '旧怨' };
+const REL_EFFECT: Record<RelKind, string> = { kin: '同阵：攻防各 +3%', mentor: '同阵：攻防各 +3%', comrade: '同阵：攻防各 +3%', feud: '同城：双方忠诚每月下降' };
+
+function loreSection(app: AppApi, id: number): HTMLElement {
+  const s = app.state;
+  const g = s.generals[id]!;
+  const lore = loreOf(id);
+  const sk = lore.exclusiveSkill !== undefined ? SKILLS[lore.exclusiveSkill]! : null;
+  const pr = ambitionProgress(s, g);
+  return h('div', { class: 'col', id: 'lore-section' },
+    h('div', { class: 'card', style: { lineHeight: '1.8', fontFamily: 'var(--serif)', fontSize: '15px' } }, lore.bio, LORE[id] ? null : h('span', { class: 'dim' }, '（通用生平，待补写）')),
+    h('div', { class: 'card col' }, h('b', {}, '性格'), h('div', { class: 'row', style: { flexWrap: 'wrap' } }, ...lore.traits.map((t) => h('span', { class: 'tag', title: TRAIT_DESC[t], style: { color: '#f0d68a', borderColor: '#8a7236' } }, t))), ...lore.traits.map((t) => h('div', { class: 'dim', style: { fontSize: '12px' } }, `${t}：${TRAIT_DESC[t]}`))),
+    h('div', { class: 'card col' }, h('b', {}, '志向'), h('div', {}, lore.ambition.text), g.ambitionDone ? h('div', { class: 'good' }, `已达成${sk ? `，领悟专属技「${sk.name}」` : ''}`) : h('div', { class: 'row' }, h('div', { class: 'grow' }, bar(Math.min(1, pr.cur / pr.need))), h('span', { class: 'dim' }, `${pr.cur}/${pr.need}`)), sk && !g.ambitionDone ? h('div', { class: 'dim', style: { fontSize: '12px' } }, `达成后：忠诚 +20，解锁专属武将技「${sk.name}」——${sk.desc}`) : null),
+    h('div', { class: 'card col' }, h('b', {}, '关系'), ...(lore.relations.length ? lore.relations.map((r) => { const o = s.generals[r.with]!; return h('div', { class: 'row', style: { cursor: 'pointer' }, onclick: () => app.openGeneral(r.with) }, portrait(r.with, 36), h('div', { class: 'grow' }, h('div', {}, o.name, h('span', { class: 'tag', style: { marginLeft: '6px', color: r.kind === 'feud' ? '#f0a49c' : '#9ee0b0' } }, REL_NAME[r.kind])), h('div', { class: 'dim', style: { fontSize: '12px' } }, `${r.note}（${REL_EFFECT[r.kind]}）`))); }) : [h('div', { class: 'dim' }, '暂无已知的亲族、师徒、同袍或旧怨。')])),
+    h('div', { class: 'card col' }, h('b', {}, '台词'), ...(['enter', 'sortie', 'skill', 'captured', 'fall'] as const).map((k) => h('div', { class: 'row', style: { fontSize: '13px' } }, h('span', { class: 'dim', style: { width: '44px' } }, { enter: '登场', sortie: '出战', skill: '施技', captured: '被俘', fall: '败亡' }[k]), h('span', { style: { fontFamily: 'var(--serif)' } }, `「${lore.lines[k]}」`)))));
+}
+
 export function openGeneralPanel(app: AppApi, id: number): ModalHandle {
   const body = h('div', {});
+  let tab: 'attr' | 'lore' = 'attr';
   const g0 = app.state.generals[id]!;
   const m = modal(app.root, g0.name, body, { width: 860, id: 'general', buttons: h('button', { onclick: () => m.close() }, '关闭') });
   const render = () => {
@@ -371,7 +391,8 @@ export function openGeneralPanel(app: AppApi, id: number): ModalHandle {
     const actions = canEdit && city ? h('div', { class: 'row' },
       h('button', { onclick: () => res(app, cmdGovernor(s, city.id, g.id), render) }, '任命为太守'),
       h('button', { onclick: () => res(app, cmdReward(s, city.id, g.id, { gold: COST.reward }), render) }, `赏金 ${COST.reward}`)) : null;
-    body.appendChild(h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '16px' } }, left, h('div', { class: 'col grow' }, info, army, eq, sk, actions)));
+    const tabBar = h('div', { class: 'tabs' }, h('button', { class: tab === 'attr' ? 'active' : '', 'data-gtab': 'attr', onclick: () => { tab = 'attr'; render(); } }, '属性与编成'), h('button', { class: tab === 'lore' ? 'active' : '', 'data-gtab': 'lore', onclick: () => { tab = 'lore'; render(); } }, '生平与关系'));
+    body.appendChild(h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '16px' } }, left, h('div', { class: 'col grow' }, tabBar, tab === 'attr' ? [info, army, eq, sk, actions] : loreSection(app, id))));
   };
   render();
   return m;

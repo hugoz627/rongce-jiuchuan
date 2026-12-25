@@ -91,7 +91,7 @@ describe('全部武将技', () => {
     for (const e of b.alive[1]) { e.x = hero.x + 60 + (i % 12) * 6; e.y = hero.y + ((i * 7) % 60) - 30; i++; }
     return { g, hero };
   };
-  for (let id = 0; id < 36; id++) {
+  for (let id = 0; id < 52; id++) {
     it(`技能 ${id} 可释放：消耗技力、进入冷却，并产生效果`, async () => {
       const { SKILLS } = await import('../src/data/skills');
       const sk = SKILLS[id]!;
@@ -108,7 +108,7 @@ describe('全部武将技', () => {
       const a0 = allyHp();
       const mp0 = g.mp;
       expect(b.castSkill(0, 0)).toBe(true);
-      expect(g.mp).toBeCloseTo(mp0 - sk.cost, 5);
+      expect(g.mp).toBeCloseTo(Math.min(g.maxMp, mp0 - sk.cost + (sk.mpGain ?? 0)), 5);
       expect(g.cds[0]).toBeCloseTo(sk.cd, 5);
       expect(b.castSkill(0, 0)).toBe(false); // 冷却中
       for (let i = 0; i < 20; i++) b.step(0.1);

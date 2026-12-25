@@ -8,6 +8,7 @@ import { GENERALS } from '../data/generals';
 import { DIFFICULTY_INFO } from '../core/world';
 import { Difficulty } from '../core/types';
 import { portrait } from './portrait';
+import { loreOf } from '../data/lore';
 import { SLOT_IDS, slotMeta, readSlot, writeSlot, deleteSlot, serialize, deserialize } from '../core/save';
 import { audio } from './audio';
 import { saveSettings } from './settings';
@@ -83,8 +84,8 @@ export function buildNewGame(app: App): HTMLElement {
         const n = owners.filter((o) => o === fid).length;
         const ruler = GENERALS[f.ruler]!;
         return h('div', { class: 'card row' + (fid === fac ? ' sel' : ''), 'data-faction': fid, style: { cursor: 'pointer', alignItems: 'flex-start' }, onclick: () => { fac = fid; render(); } },
-          portrait(ruler.id, 56, f.color),
-          h('div', {}, h('div', {}, h('span', { class: 'fdot', style: { background: f.color } }), h('b', {}, f.name), h('span', { class: 'dim' }, `  ${n} 城`)), h('div', { class: 'dim', style: { fontSize: '12px' } }, `君主 ${ruler.name} · ${f.title}`),
+          portrait(ruler.id, 72, f.color),
+          h('div', {}, h('div', {}, h('span', { class: 'fdot', style: { background: f.color } }), h('b', {}, f.name), h('span', { class: 'dim' }, `  ${n} 城`), fid === 2 ? h('span', { class: 'tag', style: { marginLeft: '6px', color: '#f0d68a', borderColor: '#8a7236' } }, '含主线·天衡遗令') : null), h('div', { class: 'dim', style: { fontSize: '12px' } }, `君主 ${ruler.name}（${ruler.age}岁）· ${loreOf(ruler.id).traits.join('、')}`),
             h('div', { style: { fontSize: '12px', marginTop: '3px' } }, f.desc)));
       })));
     // 预览与难度

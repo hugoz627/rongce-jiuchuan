@@ -7,6 +7,7 @@ import {
 import { MAX_SKILLS, canLearn, gainExp, skillLearnCost } from './generals';
 import { ITEMS } from '../data/items';
 import { GENERALS } from '../data/generals';
+import { recruitMod, traitMods } from './lore';
 import { FACTIONS } from '../data/factions';
 import { SKILLS } from '../data/skills';
 import { UNITS } from '../data/units';
@@ -180,8 +181,8 @@ export function cmdReward(s: GameState, cityId: number, targetId: number, what: 
   if (city.gold < gold) return fail('金钱不足');
   if (t.loyalty >= 100) return fail('忠诚已满');
   city.gold -= gold;
-  t.loyalty = Math.min(100, t.loyalty + Math.round(gold / 25));
-  return good(`赏赐${t.name} ${gold} 金，忠诚升至 ${t.loyalty}。`);
+  t.loyalty = Math.min(100, t.loyalty + Math.round((gold / 25) * traitMods(t.id).reward));
+  return good(`赏赐${t.name} ${gold} 金，忠诚升至 ${Math.round(t.loyalty)}。`);
 }
 
 export function cmdGovernor(s: GameState, cityId: number, genId: number): CmdResult {
@@ -280,7 +281,7 @@ export function cmdCaptive(s: GameState, cityId: number, genId: number, action: 
   const rulerSelf = s.factions.some((f) => f.ruler === t.id && f.alive);
   const fp = FACTIONS[city.owner]!.personality;
   const ruler = s.generals[s.factions[city.owner]!.ruler]!;
-  let p = 0.55 + (ruler.zhi - 60) * 0.003 - (t.loyalty - 60) * 0.008 + (fp.mercy - 0.5) * 0.2;
+  let p = 0.55 + (ruler.zhi - 60) * 0.003 - (t.loyalty - 60) * 0.008 + (fp.mercy - 0.5) * 0.2 + recruitMod(s, t, city.owner);
   if (rulerSelf) p -= 0.35;
   p = Math.max(0.05, Math.min(0.9, p));
   if (rng.chance(p)) {
