@@ -15,6 +15,10 @@ describe('图片立绘接口', () => {
     for (const c of [DEFAULT_CROP, [0, 0, 0.6], [1, 1, 1], [0.4, 0.2, 2], [0.5, 0.3, 0.01]] as Array<[number, number, number]>) { const r = avatarRect(IMG_W, IMG_H, c); expect(r.s).toBeGreaterThan(0); expect(r.x).toBeGreaterThanOrEqual(0); expect(r.y).toBeGreaterThanOrEqual(0); expect(r.x + r.s).toBeLessThanOrEqual(IMG_W + 1e-6); expect(r.y + r.s).toBeLessThanOrEqual(IMG_H + 1e-6); }
     expect(cropOf(99999)).toEqual(DEFAULT_CROP);
   });
+  it('170 人立绘齐全，人人单独定过头像框，框内不越界、不过大', () => {
+    const crops = JSON.parse(fs.readFileSync(`${DIR}/crops.json`, 'utf8')) as Record<string, number[]>;
+    for (const g of GENERALS) { expect(fs.existsSync(`${DIR}/${g.id}.webp`), `缺图 ${g.id}${g.name}`).toBe(true); const c = crops[g.id]!; expect(c, `未定框 ${g.id}${g.name}`).toBeDefined(); expect(c[2], g.name).toBeGreaterThan(0.25); expect(c[2], g.name).toBeLessThan(0.7); }
+  });
   it('入库的图与裁切表合规：编号存在、单张 ≤44 KB、合计 ≤7.5 MB', () => {
     let total = 0;
     for (const f of fs.readdirSync(DIR).filter((x) => x.endsWith('.webp'))) { const id = Number(f.replace('.webp', '')); expect(GENERALS[id], f).toBeDefined(); const n = fs.statSync(`${DIR}/${f}`).size; expect(n, f).toBeLessThanOrEqual(44 * 1024); total += n; }

@@ -518,10 +518,10 @@ export class BattleView {
   /** 自适应画质：以真实帧间隔为准，持续低于约 57 帧就降一级像素倍率（2 → 1.5 → 1） */
   private adapt(dt: number): void {
     this.shown += dt;
-    if (this.dpr <= 1 || this.shown < 1.2 || document.hidden) return;
-    this.slowT = Math.max(0, this.slowT + (dt > 0.0205 ? dt : -dt * 0.35));
-    if (this.slowT < 0.7) return;
-    BattleView.maxDpr = this.dpr > 1.5 ? 1.5 : 1; this.slowT = 0; this.shown = 0.4; this.resize();
+    if (this.dpr <= 1 || this.shown < 1 || document.hidden) return;
+    this.slowT = Math.max(0, this.slowT + (dt > 0.0205 ? dt : -dt * 0.22));
+    if (this.slowT < 0.45) return;
+    BattleView.maxDpr = this.dpr > 1.5 ? 1.5 : 1; this.slowT = 0; this.shown = 0.2; this.resize();
   }
 
   /** 预热精灵帧：接敌前分摊到每帧几毫秒，避免交战瞬间集中生成而掉帧 */

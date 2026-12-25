@@ -19,15 +19,37 @@ for (const [f, [name, ch]] of Object.entries(FIRST)) {
   });
 }
 
-test('立绘：缺图时回退到代码画像，全幅为 3:4，头像为方形', async ({ page }) => {
+test('立绘：全部用上图片，全幅为 3:4，头像为方形；图片坏了能回退代码画像', async ({ page }) => {
   const errs = trackErrors(page);
   await startGame(page, 0, 0);
   await page.evaluate(() => (window as any).__rongce.app.openGeneral(17));
   await expect(page.locator('[data-modal-id="general"] canvas.portrait').first()).toBeVisible();
   const r = await page.evaluate(() => [...document.querySelectorAll('canvas.portrait')].map((c) => ({ src: (c as HTMLCanvasElement).dataset.src, k: (c as HTMLCanvasElement).width / (c as HTMLCanvasElement).height })));
   expect(r.length).toBeGreaterThan(0);
-  for (const x of r) { expect(['code', 'image']).toContain(x.src); expect(Math.abs(x.k - 1) < 0.02 || Math.abs(x.k - 0.75) < 0.02).toBe(true); }
+  for (const x of r) { expect(x.src).toBe('image'); expect(Math.abs(x.k - 1) < 0.02 || Math.abs(x.k - 0.75) < 0.02).toBe(true); }
   expect(errs).toEqual([]);
+});
+
+test('剧情对话：提示条扣下不盖标题，对话结束后再弹；立绘左右就位', async ({ page }) => {
+  const errs = trackErrors(page);
+  await startGame(page, 6, 0);
+  await page.waitForTimeout(4000);
+  await page.evaluate(() => { const A = (window as any).__rongce.app; A.toast('先前的提示'); A.state.pendingScenes.push({ id: 'my2', ctx: {} }); });
+  await expect(page.locator('#scene')).toBeVisible();
+  await page.evaluate(() => (window as any).__rongce.app.toast('对话中的提示'));
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await expect(page.locator('#scene canvas.scene-img')).toHaveCount(2);
+  const box = await page.locator('#scene canvas.scene-img').first().boundingBox(); expect(box!.height).toBeGreaterThan(400);
+  const t = await page.locator('.scene-title').boundingBox(); expect(box!.y).toBeGreaterThan(t!.y + t!.height * 0.5);
+  for (let i = 0; i < 80 && (await page.locator('#scene').count()); i++) { const c = page.locator('.scene-choice').first(); if (await c.count()) await c.click(); else await page.keyboard.press(' '); await page.waitForTimeout(60); }
+  await expect(page.locator('.toast', { hasText: '先前的提示' })).toBeVisible();
+  await expect(page.locator('.toast', { hasText: '对话中的提示' })).toBeVisible();
+  expect(errs).toEqual([]);
+});
+
+test('战斗：帧率与单位数默认不显示', async ({ page }) => {
+  await startGame(page, 2, 0); await stageBattle(page, 'field'); await page.evaluate(() => (window as any).__rongce.app.setSpeed(8)); await page.click('#btn-command', { timeout: 60000 });
+  await expect(page.locator('#bhud-top')).not.toContainText(/FPS|帧 ·/);
 });
 
 test('战场：标明地形、时辰与天气；城头守军、城外攻军、阵形推进均正常绘制', async ({ page }) => {

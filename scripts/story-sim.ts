@@ -1,5 +1,5 @@
 /** 主线模拟：每个势力 × 其出现的剧本 × 多个种子，用任务托管跑到结局或势力灭亡。
- *  用法：SEEDS=1,2,3 F=0,3 SC=0,1 DIFF=easy npx tsx scripts/story-sim.ts [输出.json] */
+ *  用法：SEEDS=1,2,3 F=0,3 SC=0,1 DIFF=easy PICK=cs5:tend,sy5:far（指定抉择） npx tsx scripts/story-sim.ts [输出.json] */
 import { writeFileSync } from 'node:fs';
 import { createGame } from '../src/core/world';
 import { advanceDay, resolveAllAuto } from '../src/core/game';
@@ -13,7 +13,7 @@ export interface StoryRun {
   years: number; main: string[]; done: number; failed: number; personalDone: number; personalAll: number; dispatchDone: number; dispatchAll: number; maxMainActive: number; idleDays: number; issues: string[]; ms: number;
 }
 
-export function runStory(scenario: number, faction: number, seed: number, maxYears = 20, difficulty: 'easy' | 'normal' | 'hard' = 'normal'): StoryRun {
+export function runStory(scenario: number, faction: number, seed: number, maxYears = 20, difficulty: 'easy' | 'normal' | 'hard' = 'normal', pick: Record<string, string> = {}): StoryRun {
   const t0 = Date.now();
   const s = createGame(scenario, faction, difficulty, seed);
   const st = STORY_OF[faction]!;
@@ -22,7 +22,7 @@ export function runStory(scenario: number, faction: number, seed: number, maxYea
   const won = () => st.endings.find((e) => s.story['end_' + e.id]);
   let d = 0;
   for (; d < maxYears * 360 && !s.ending && !won(); d++) {
-    const r = advanceDay(s, 'quest');
+    const r = advanceDay(s, 'quest', pick);
     if (r.pending.length) resolveAllAuto(s, r.pending);
     const act = s.quests.filter((q) => q.status === 'active' && questDef(q.def)?.layer === 'main').length;
     maxMainActive = Math.max(maxMainActive, act);
@@ -52,7 +52,7 @@ if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/story-sim.ts')) {
   for (const sc of list(process.env.SC, SCENARIOS.map((x) => x.id))) for (const f of list(process.env.F, SCENARIOS[sc]!.factions)) {
     if (!SCENARIOS[sc]!.factions.includes(f)) continue;
     for (const sd of list(process.env.SEEDS, [1, 2, 3])) {
-      const r = runStory(sc, f, sd, 20, (process.env.DIFF as 'easy' | undefined) ?? 'normal');
+      const r = runStory(sc, f, sd, 20, (process.env.DIFF as 'easy' | undefined) ?? 'normal', Object.fromEntries((process.env.PICK ?? '').split(',').filter(Boolean).map((x) => x.split(':') as [string, string])));
       rows.push(r);
       console.log(`剧本${sc} ${FACTIONS[f]!.name} 种子${sd}: ${r.result} ${r.ending} ${r.years}年 主线[${r.main.join(' ')}] 个人${r.personalDone}/${r.personalAll} 军情${r.dispatchDone}/${r.dispatchAll} 并行主线≤${r.maxMainActive} ${r.ms}ms${r.issues.length ? ' 问题:' + r.issues.join(';') : ''}`);
     }

@@ -87,6 +87,20 @@ function attack(s: GameState, target: number, lead = -1): void {
   }
 }
 
+/** 分兵就食：一城囤将过多、粮草吃紧时，把人分到各城，免得断粮激起民怨 */
+function disperse(s: GameState): void {
+  const me = s.player; const mine = ownerCities(s, me);
+  if (mine.length < 2) return;
+  const fair = Math.ceil(mine.reduce((a, c) => a + generalsInCity(s, c.id, me).length, 0) / mine.length) + 1;
+  for (const c of mine) {
+    const here = generalsInCity(s, c.id, me);
+    if (here.length <= fair || besieged(s, c.id)) continue;
+    const to = mine.filter((x) => x.id !== c.id && generalsInCity(s, x.id, me).length < fair && !s.armies.some((a) => a.faction === me && a.path[a.path.length - 1] === x.id)).sort((a, b) => generalsInCity(s, a.id, me).length - generalsInCity(s, b.id, me).length);
+    let pool = here.filter((g) => c.governor !== g.id).sort((a, b) => b.troops - a.troops);
+    for (const x of to) { const n = Math.min(3, pool.length, here.length - fair); if (n <= 0) break; if (dispatchArmy(s, c.id, pool.slice(0, n).map((g) => g.id), x.id).ok) pool = pool.slice(n); }
+  }
+}
+
 /** 沿途可攻的下一座城：目标不相邻时，先取通往它的路上最近的敌城 */
 function step(s: GameState, target: number): number {
   const me = s.player;
@@ -126,7 +140,7 @@ function pursue(s: GameState, q: QuestState, c: Cond): void {
     case 'sum': develop(s, c.key, mine); break;
     case 'citiesStat': develop(s, c.key, mine.filter((x) => x[c.key] < c.v).sort((a, b) => b[c.key] - a[c.key]).slice(0, c.n + 1), 4); break;
     case 'stat': { const id = at(c.city); if (id >= 0 && c.key !== 'loyalty') develop(s, c.key, mine.filter((x) => x.id === id), 4); break; }
-    case 'allLoyalty': for (const x of mine) if (x.loyalty < c.v + 3) { const g = wise(s, x); if (g) cmdRelief(s, x.id, g.id); else if (!generalsInCity(s, x.id, me).length) send(s, x.id, undefined, 1500); } break;
+    case 'allLoyalty': disperse(s); for (const x of mine) if (x.loyalty < c.v + 3) { let any = false; for (let i = 0; i < 6 && x.loyalty < c.v + 3 && x.food > cityUpkeep(s, x).food * 2; i++) { const g = wise(s, x); if (!g || !cmdRelief(s, x.id, g.id).ok) break; any = true; } if (any) continue; if (!generalsInCity(s, x.id, me).length) send(s, x.id, undefined, 1500); } break;
     case 'troops': for (const x of mine) for (const g of idle(s, x).sort((a, b) => effWu(s, b) - effWu(s, a)).slice(0, 2)) cmdRecruit(s, x.id, g.id); break;
     case 'troopsAt': { const id = at(c.city); for (const x of mine.filter((y) => y.id === id)) for (const g of idle(s, x)) cmdRecruit(s, x.id, g.id); break; }
     case 'fac': { const cand = mine.filter((x) => x.fac[c.kind] < c.lv && !x.building).sort((a, b) => b.fac[c.kind] - a.fac[c.kind] || b.gold - a.gold); if (mine.filter((x) => x.building?.kind === c.kind).length < c.n) for (const x of cand) if (cmdBuild(s, x.id, c.kind).ok) break; break; }
@@ -164,10 +178,12 @@ export function runQuestPilot(s: GameState): number {
     const d = questDef(q.def)!;
     const main = d.layer === 'main';
     const unmet = d.objectives.filter((c) => !evalCond(s, q, c).ok);
-    for (const c of unmet) { pursue(s, q, c); if (main && (c.t === 'gold' || c.t === 'fac')) think = 0.3; else if (main && (c.t === 'truces' || c.t === 'truceWith' || c.t === 'food')) think = Math.min(think, 0.6); }
+    for (const c of unmet) { pursue(s, q, c); if (main && (c.t === 'gold' || c.t === 'fac' || c.t === 'allLoyalty')) think = 0.25; else if (main && (c.t === 'truces' || c.t === 'truceWith' || c.t === 'food')) think = Math.min(think, 0.6); }
     // 主目标久攻不下时，兼顾替代途径
     if (main && d.alt && unmet.length && s.absDay - q.startAbs > d.days * 0.4) for (const c of d.alt) if (c.t !== 'gold') pursue(s, q, c);
   }
+  // 守成类终章：条件齐备后也不轻举妄动
+  if (act.some((q) => { const d = questDef(q.def)!; return d.layer === 'main' && d.objectives.some((c) => c.t === 'allLoyalty') && !d.objectives.some((c) => c.t === 'cities' && c.plus); })) think = Math.min(think, 0.35);
   // 留住主线人物
   for (const c of ownerCities(s, s.player)) for (const g of generalsInCity(s, c.id, s.player)) if (g.loyalty < 65 && c.gold > 700) cmdReward(s, c.id, g.id, { gold: 300 });
   return think;

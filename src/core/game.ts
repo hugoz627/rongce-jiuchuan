@@ -14,7 +14,7 @@ export interface DayResult { pending: PendingBattle[]; newMonth: boolean }
 
 /** 托管方式：true = 玩家势力由战略 AI 代管；'quest' = 另由任务托管按任务目标行事（均仅用于无界面模拟） */
 export type Autopilot = boolean | 'quest';
-export function advanceDay(s: GameState, autopilot: Autopilot = false): DayResult {
+export function advanceDay(s: GameState, autopilot: Autopilot = false, pick: Record<string, string> = {}): DayResult {
   if (s.ending) return { pending: [], newMonth: false };
   s.absDay++;
   s.day++;
@@ -28,7 +28,7 @@ export function advanceDay(s: GameState, autopilot: Autopilot = false): DayResul
   }
   const pending = stepArmies(s);
   if (s.quests.length) tickQuests(s);
-  if (autopilot) autoScenes(s);
+  if (autopilot) autoScenes(s, pick);
   if (newMonth || pending.length) checkFactions(s);
   return { pending, newMonth };
 }
@@ -59,14 +59,14 @@ export function resolveAllAuto(s: GameState, pending: PendingBattle[]): void {
   for (const pb of pending) autoResolve(s, pb);
 }
 
-/** 无界面：自动处理剧情抉择（随机选一项），用于模拟与测试 */
-export function autoScenes(s: GameState): void {
+/** 无界面：自动处理剧情抉择（随机选一项，可用 pick 指定某场景的选择），用于模拟与测试 */
+export function autoScenes(s: GameState, pick: Record<string, string> = {}): void {
   let guard = 0;
   while (s.pendingScenes.length && guard++ < 20) {
     const ps = s.pendingScenes.shift()!;
     const rng = rngOf(s);
     const sc = resolveScene(s, ps.id, ps.ctx);
-    const choice = sc?.choices.length ? rng.pick(sc.choices).id : null;
+    const choice = sc?.choices.length ? sc.choices.find((c) => c.id === pick[ps.id])?.id ?? rng.pick(sc.choices).id : null;
     saveRng(s, rng);
     finishScene(s, ps.id, choice, ps.ctx);
   }

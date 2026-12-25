@@ -35,6 +35,23 @@ describe('阵形', () => {
   });
 });
 
+describe('骑兵交锋', () => {
+  const clash = () => { const b = new Battle(setup([gen(1, 5, 1500), gen(2, 6, 1500)], [gen(3, 6, 1500), gen(4, 5, 1500)])); const gaps: number[] = []; const mates: number[] = []; const crossed: number[] = [];
+    for (let i = 0; i < 160 && !b.result; i++) { b.step(0.1); const A = b.alive[0].filter((e) => !e.isHero); const B = b.alive[1].filter((e) => !e.isHero); if (!A.some((e) => e.fighting) || A.length < 40 || B.length < 40) continue;
+      const near = (e: { x: number; y: number }, l: typeof A) => Math.min(...l.filter((o) => o !== e && Math.abs(o.y - e.y) < 9).map((o) => Math.abs(o.x - e.x)), 999);
+      gaps.push(...A.map((e) => near(e, B)).filter((d) => d < 110)); mates.push(...A.map((e) => near(e, A)).filter((d) => d < 110)); }
+    void crossed; return { gaps, mates }; };
+  const med = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
+  it('两军隔着一线：同一横列上敌我相距中位数不小于 45，不足 25 的少于一成；同队前后不叠压', () => {
+    const { gaps, mates } = clash(); expect(gaps.length).toBeGreaterThan(200);
+    expect(med(gaps)).toBeGreaterThanOrEqual(45); expect(gaps.filter((d) => d < 25).length / gaps.length).toBeLessThan(0.1); expect(med(mates)).toBeGreaterThanOrEqual(30);
+  });
+  it('骑兵单位减半不改变人数：初始与结算的兵力都按人数计', () => {
+    const b = new Battle(setup([gen(1, 5, 1000)], [gen(2, 0, 200)])); const g = b.groups[0]!; expect(g.per).toBe(b.per * 2); expect(g.sprites0 * g.per).toBe(1000);
+    const r = autoBattle(b); const me = r.generals.find((x) => x.id === 1)!; expect(me.troops).toBeGreaterThan(500); expect(me.troops).toBeLessThanOrEqual(1000);
+  });
+});
+
 describe('公平与结算', () => {
   it('镜像对战没有先后手偏差：60 局胜率在三成到七成之间', () => {
     let w = 0; for (let s = 1; s <= 60; s++) if (autoBattle(new Battle(setup([gen(1, 0, 700, { skills: [0, 16] })], [gen(2, 0, 700, { skills: [0, 16] })], { seed: s * 7919 }))).winner === 0) w++;

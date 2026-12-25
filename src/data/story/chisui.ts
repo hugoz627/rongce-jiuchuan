@@ -11,7 +11,7 @@ export const chisui: FactionStory = {
       [R, '粮在别人仓里，不在账上。'],
       [24, '祭火矮，是祖宗嫌我们刀钝了。往年这时候，第一座城已经烧完了。'],
       [R, '那就先取一座城。取回来，再问祖宗满不满意。'],
-    ], { banner: '主线《薪尽》', effects: [begin('cs1')] }),
+    ], { banner: '主线《薪尽》', effects: [{ k: 'reserve', v: 1200 }, { k: 'food', v: 2000 }, begin('cs1')] }),
     scene('cs1_done', '城头余烟', [
       [N, '新城的粮仓完好无损。赤燧的兵站在仓门口，火把举着，都在等一句话。'],
       [103, '舅舅，烧不烧？'],
@@ -60,8 +60,8 @@ export const chisui: FactionStory = {
     ], {
       banner: '第三章 · 火砂',
       choices: [
-        { id: 'sell', label: '卖砂换粮，定量定年', hint: '得金 4000、粮 2000，并与金曜商会停战两年。须再攒 6000 金，建一座够用三年的粮仓。', effects: [flag('cs3', 1), { k: 'gold', v: 4000 }, { k: 'food', v: 2000 }, { k: 'truce', faction: 4, months: 24 }, { k: 'loyalty', gen: 24, v: -6 }, begin('cs3a')] },
-        { id: 'forge', label: '一两不卖，全数铸器', hint: '须使两座城的工坊达到 2 级，把砂变成攻城利器。', effects: [flag('cs3', 2), { k: 'loyalty', gen: 59, v: 8 }, { k: 'loyalty', gen: 24, v: 6 }, begin('cs3b')] },
+        { id: 'sell', label: '卖砂换粮，定量定年', hint: '得金 4000、粮 2000，并与金曜商会停战两年。须再攒 4000 金，建一座够用三年的粮仓。', effects: [flag('cs3', 1), { k: 'gold', v: 4000 }, { k: 'food', v: 2000 }, { k: 'truce', faction: 4, months: 24 }, { k: 'loyalty', gen: 24, v: -6 }, begin('cs3a')] },
+        { id: 'forge', label: '一两不卖，全数铸器', hint: '须建成一座二级工坊，把砂变成攻城利器。', effects: [flag('cs3', 2), { k: 'loyalty', gen: 59, v: 8 }, { k: 'loyalty', gen: 24, v: 6 }, begin('cs3b')] },
       ],
     }),
     scene('cs3_ok', '匣中旧约', [
@@ -95,8 +95,8 @@ export const chisui: FactionStory = {
     ], {
       banner: '第五章 · 添柴',
       choices: [
-        { id: 'blaze', label: '“让九川都看见这把火。”', hint: '终章：六年之内，占有至少 8 座城池，且较受命时再拓 3 城。', effects: [flag('cs5', 1), { k: 'reserve', v: 1500 }, { k: 'loyalty', gen: 103, v: 8 }, begin('cs5a')] },
-        { id: 'tend', label: '“让这把火，烧得比我久。”', hint: '终章：六年之内占有 6 城、粮储较今增加 8000、民忠 64 以上。', effects: [flag('cs5', 2), { k: 'cityLoyalty', v: 6 }, { k: 'loyalty', gen: 80, v: 10 }, begin('cs5b')] },
+        { id: 'blaze', label: '“让九川都看见这把火。”', hint: '得预备兵 3000、金 2500。终章：六年之内，占有至少 6 座城池，且较受命时再拓 3 城。', effects: [flag('cs5', 1), { k: 'reserve', v: 3000 }, { k: 'gold', v: 2500 }, { k: 'loyalty', gen: 103, v: 8 }, begin('cs5a')] },
+        { id: 'tend', label: '“让这把火，烧得比我久。”', hint: '以火砂换和约：与岩骨部、苍岚国停战两年，得粮 3000。终章：六年之内占有 5 城、粮储较今增加 6000、民忠 60 以上。', effects: [flag('cs5', 2), { k: 'truce', faction: 8, months: 24 }, { k: 'truce', faction: 2, months: 24 }, { k: 'food', v: 3000 }, { k: 'cityLoyalty', v: 6 }, { k: 'loyalty', gen: 80, v: 10 }, begin('cs5b')] },
       ],
     }),
     scene('cs_end_a', '终章 · 燎原', [
@@ -136,20 +136,20 @@ export const chisui: FactionStory = {
     scene('csp3_f', '第三十盏', [[59, '做到第三十盏，工坊的钱就没了。前三十盏都灭了，不过一盏比一盏灭得慢。']]),
   ],
   quests: [
-    q({ id: 'cs1', layer: 'main', title: '第一章 · 取火', desc: '祭火将尽，部众等着今年的第一座城。八个月内新占一座城池。', objectives: [{ t: 'citiesGain', n: 1 }], days: 270, target: { mode: 'weakEnemy' },
-      onDone: [{ k: 'food', v: 2500 }, { k: 'exp', gen: 103, v: 120 }, go('cs1_done')], onFail: [{ k: 'food', v: -1500 }, { k: 'allLoyalty', v: -3 }, go('cs1_fail')], doneText: '新城在手，粮仓完好。', failText: '空手而归，还烧了自家的麦田。' }),
+    q({ id: 'cs1', layer: 'main', title: '第一章 · 取火', desc: '祭火将尽，部众等着今年的第一座城。一年之内新占一座城池。', objectives: [{ t: 'citiesGain', n: 1 }], days: 360, target: { mode: 'weakEnemy' },
+      onDone: [{ k: 'food', v: 2500 }, { k: 'exp', gen: 103, v: 120 }, go('cs1_done')], onFail: [{ k: 'food', v: -800 }, { k: 'allLoyalty', v: -3 }, go('cs1_fail')], doneText: '新城在手，粮仓完好。', failText: '空手而归，还烧了自家的麦田。' }),
     q({ id: 'cs2a', layer: 'main', title: '第二章 · 趁势', desc: '火光已经放出去了，不能停。一年内再从任意敌手夺取两城。', objectives: [{ t: 'captured', from: -1, n: 2 }], days: 390, target: { mode: 'weakEnemy' },
-      onDone: [{ k: 'gold', v: 2000 }, { k: 'exp', gen: 27, v: 150 }, go('cs2a_done')], onFail: [{ k: 'allLoyalty', v: -4 }, go('cs2a_fail')], doneText: '两城俱下，城中无人。', failText: '火烧过的地方，自己也走不过去。' }),
+      onDone: [{ k: 'gold', v: 2500 }, { k: 'reserve', v: 1500 }, { k: 'exp', gen: 27, v: 150 }, go('cs2a_done')], onFail: [{ k: 'allLoyalty', v: -4 }, go('cs2a_fail')], doneText: '两城俱下，城中无人。', failText: '火烧过的地方，自己也走不过去。' }),
     q({ id: 'cs2b', layer: 'main', title: '第二章 · 垦灰', desc: '把火山灰变成田。十个月内，全国农业总和较受命时增加 420。', objectives: [{ t: 'sum', key: 'farm', v: 420, gain: true }], days: 300,
-      onDone: [{ k: 'food', v: 3000 }, { k: 'exp', gen: 80, v: 150 }, go('cs2b_done')], onFail: [{ k: 'food', v: -1000 }, go('cs2b_fail')], doneText: '灰里长出了麦子。', failText: '发芽的不到三成。' }),
-    q({ id: 'cs3a', layer: 'main', title: '第三章 · 换粮', desc: '卖砂所得不可散漫花掉。十个月内，使全国金钱较受命时再增加 5000，用来建仓。', objectives: [{ t: 'gold', v: 5000, gain: true }], days: 330,
+      onDone: [{ k: 'food', v: 4000 }, { k: 'reserve', v: 800 }, { k: 'exp', gen: 80, v: 150 }, go('cs2b_done')], onFail: [{ k: 'food', v: -1000 }, go('cs2b_fail')], doneText: '灰里长出了麦子。', failText: '发芽的不到三成。' }),
+    q({ id: 'cs3a', layer: 'main', title: '第三章 · 换粮', desc: '卖砂所得不可散漫花掉。十个月内，使全国金钱较受命时再增加 4000，用来建仓。', objectives: [{ t: 'gold', v: 4000, gain: true }], days: 330,
       onDone: [{ k: 'food', v: 5000 }, { k: 'gold', v: -2000 }, go('cs3_ok')], onFail: [{ k: 'loyalty', gen: 59, v: -6 }, go('cs3_no')], doneText: '粮仓建成，旧约重抄。', failText: '钱花在了别处。' }),
-    q({ id: 'cs3b', layer: 'main', title: '第三章 · 铸器', desc: '使两座城的工坊达到 2 级，把火砂铸成攻城之器。', objectives: [{ t: 'fac', kind: 'forge', lv: 2, n: 2 }], days: 420,
-      onDone: [{ k: 'exp', gen: 59, v: 180 }, { k: 'item', id: 10 }, go('cs3_ok')], onFail: [{ k: 'allLoyalty', v: -3 }, go('cs3_no')], doneText: '炉火成排，砂尽其用。', failText: '炉子没有起来，洞先塌了。' }),
+    q({ id: 'cs3b', layer: 'main', title: '第三章 · 铸器', desc: '十四个月内建成一座二级工坊，把火砂铸成攻城之器。', objectives: [{ t: 'fac', kind: 'forge', lv: 2, n: 1 }], days: 420,
+      onDone: [{ k: 'exp', gen: 59, v: 180 }, { k: 'item', id: 10 }, { k: 'reserve', v: 1500 }, go('cs3_ok')], onFail: [{ k: 'allLoyalty', v: -3 }, go('cs3_no')], doneText: '炉火成排，砂尽其用。', failText: '炉子没有起来，洞先塌了。' }),
     q({ id: 'cs4', layer: 'main', title: '第四章 · 灰雨', desc: '火山喷了灰，{city}断了粮。半年内向该城运入至少 3000 石粮草（出征/调动页可附带物资）；若眼下只有一城，则使民忠达到 78。', target: { mode: 'ownFar' }, objectives: [{ t: 'delivered', city: -1, food: 3000 }], alt: [{ t: 'allLoyalty', v: 78 }], days: 200, onStart: [{ k: 'homeStat', key: 'farm', v: -60 }, go('cs4_s')],
       onDone: [{ k: 'cityLoyalty', v: 6 }, { k: 'exp', gen: 80, v: 120 }, go('cs4_done')], onFail: [{ k: 'cityLoyalty', v: -6 }, go('cs4_fail')], doneText: '粮车进了城。', failText: '灰埋住了车轮。' }),
-    q({ id: 'cs5a', layer: 'main', title: '终章 · 燎原', desc: '六年之内，占有至少 8 座城池，且较受命时再拓 3 城。', objectives: [{ t: 'cities', n: 8, plus: 3 }], days: 2160, onDone: [go('cs_end_a')], onFail: [go('cs_end_f')], doneText: '城头俱燃赤燧之火。', failText: '柴尽，火熄。' }),
-    q({ id: 'cs5b', layer: 'main', title: '终章 · 守火', desc: '六年之内，占有 6 城，粮储较受命时增加 8000，各城民忠不低于 64（最早于受命一年半后结算，届时须全部具备）。', objectives: [{ t: 'cities', n: 6 }, { t: 'food', v: 8000, gain: true }, { t: 'allLoyalty', v: 64 }], minDays: 540, days: 2160, onDone: [go('cs_end_b')], onFail: [go('cs_end_f')], doneText: '祭火不再矮下去。', failText: '柴尽，火熄。' }),
+    q({ id: 'cs5a', layer: 'main', title: '终章 · 燎原', desc: '六年之内，占有至少 6 座城池，且较受命时再拓 3 城。', objectives: [{ t: 'cities', n: 6, plus: 3 }], days: 2160, onDone: [go('cs_end_a')], onFail: [go('cs_end_f')], doneText: '城头俱燃赤燧之火。', failText: '柴尽，火熄。' }),
+    q({ id: 'cs5b', layer: 'main', title: '终章 · 守火', desc: '六年之内，占有 5 城，粮储较受命时增加 6000，各城民忠不低于 60（最早于受命一年半后结算，届时须全部具备）。', objectives: [{ t: 'cities', n: 5 }, { t: 'food', v: 6000, gain: true }, { t: 'allLoyalty', v: 60 }], minDays: 540, days: 2160, onDone: [go('cs_end_b')], onFail: [go('cs_end_f')], doneText: '祭火不再矮下去。', failText: '柴尽，火熄。' }),
     q({ id: 'csp1', layer: 'personal', title: '佟烈《成年礼》', desc: '佟烈亲自击破 600 名敌兵。', objectives: [{ t: 'kills', gen: 103, n: 600 }], days: 420, startAfterDays: 60, requires: 103,
       onStart: [go('csp1_s')], onDone: [{ k: 'exp', gen: 103, v: 260 }, { k: 'loyalty', gen: 103, v: 10 }, go('csp1_d')], onFail: [{ k: 'loyalty', gen: 103, v: -6 }, go('csp1_f')], doneText: '叔伯们改了口。', failText: '还是“那孩子”。' }),
     q({ id: 'csp2', layer: 'personal', title: '花静漪《灰里的麦》', desc: '使至少两座城的农业达到 460 以上。', objectives: [{ t: 'citiesStat', key: 'farm', v: 460, n: 2 }], days: 420, startAfterDays: 150, requires: 80,

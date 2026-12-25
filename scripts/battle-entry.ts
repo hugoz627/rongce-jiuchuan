@@ -17,6 +17,7 @@ let view: BattleView | null = null;
     BattleView.maxDpr = o.maxDpr ?? 2;
     view = new BattleView(root, b, { quality: o.quality ?? 'high', showFps: !!o.showFps, speed: 1, onDone: () => {}, allowAuto: true }); view.auto = o.ai !== false;
   },
+  lock() { (view as any).adapt = () => {}; },
   pause() { view!.setSpeed(0); view!.paused = false; view!.speed = 0; },
   stats() { const b = view!.battle; return { n: b.alive[0].length + b.alive[1].length, fps: (window as any).__battleFps, cost: (window as any).__battleCost, dpr: view!.dpr, time: b.time }; },
 };
