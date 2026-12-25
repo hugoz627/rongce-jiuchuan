@@ -347,7 +347,7 @@ export function openGeneralPanel(app: AppApi, id: number): ModalHandle {
     const fac = g.faction >= 0 ? FACTIONS[g.faction] : null;
     const b = itemBonus(s, g);
     const left = h('div', { class: 'col', style: { width: '260px' } },
-      h('div', { class: 'row' }, portrait(g.id, 120, fac?.color), h('div', { class: 'col', style: { gap: '4px' } },
+      h('div', { class: 'row' }, portrait(g.id, 156, fac?.color, true), h('div', { class: 'col', style: { gap: '4px' } },
         h('h2', {}, g.name), h('div', { class: 'dim' }, fac ? fac.name : g.status === 'free' ? '在野' : g.status === 'captive' ? '俘虏' : g.status === 'dead' ? '已故' : '未知'),
         h('div', {}, `Lv ${g.lv}`), h('div', { class: 'dim' }, `年龄 ${g.age}`))),
       h('div', { class: 'dim', style: { fontSize: '12px' } }, `经验 ${g.exp} / ${expNeed(g.lv)}`), bar(g.exp / expNeed(g.lv)),

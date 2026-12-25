@@ -76,8 +76,6 @@ canvas.portrait { border: 2px solid #5a4f38; border-radius: 4px; background: #0c
 .toast-wrap { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
 .toast { background: rgba(20,24,34,0.95); border: 1px solid var(--gold); padding: 6px 16px; border-radius: 4px; color: var(--gold2); box-shadow: 0 4px 16px #000a; max-width: 640px; }
 .toast.err { border-color: var(--red); color: #ffb0a8; }
-/* 剧情画面出现时收起提示条，免得盖住标题 */
-.toast-wrap:has(~ .scene-overlay), .scene-overlay ~ .toast-wrap { visibility: hidden; }
 
 /* 游戏界面 */
 #topbar button, #topbar span, #topbar .date { white-space: nowrap; }
@@ -127,13 +125,18 @@ kbd { background: #11151d; border: 1px solid #5a4f38; border-bottom-width: 2px; 
 
 /* 剧情对话 */
 .scene-overlay { position: absolute; inset: 0; z-index: 60; background: radial-gradient(ellipse at 50% 30%, #222838, #07080c); cursor: pointer; }
-.scene-title { position: absolute; top: 56px; left: 0; right: 0; text-align: center; font-family: var(--serif); font-size: 34px; letter-spacing: 8px; color: var(--gold2); text-shadow: 0 2px 12px #000; }
-.scene-banner { position: absolute; top: 108px; left: 0; right: 0; text-align: center; color: var(--dim); letter-spacing: 6px; font-size: 14px; }
-.scene-port { position: absolute; top: 148px; width: 300px; display: flex; justify-content: center; pointer-events: none; }
-.scene-port.left { left: 9%; } .scene-port.right { right: 9%; }
-.scene-img { width: 230px; height: auto; border: 2px solid #5a4f38; border-radius: 6px; box-shadow: 0 8px 30px #000b; transition: filter .2s, opacity .2s; }
-.scene-img.dim { filter: brightness(0.45) saturate(0.7); opacity: 0.85; }
-.scene-panel { position: absolute; left: 12%; right: 12%; bottom: 28px; min-height: 140px; background: rgba(16,19,28,0.96); border: 1px solid var(--line); border-radius: 6px; padding: 14px 22px 12px; box-shadow: 0 -6px 30px #000a; }
+.scene-back { position: absolute; inset: 0; overflow: hidden; }
+.scene-back canvas.portrait { position: absolute; inset: -8%; width: 116% !important; height: 116% !important; border: 0; filter: blur(38px) brightness(0.5) saturate(0.8); }
+.scene-overlay::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 40%, transparent 40%, rgba(5,6,10,0.72)); }
+.scene-overlay > .scene-title, .scene-overlay > .scene-banner, .scene-overlay > .scene-port, .scene-overlay > .scene-panel { z-index: 1; }
+.scene-title { position: absolute; top: 26px; left: 0; right: 0; text-align: center; font-family: var(--serif); font-size: 34px; letter-spacing: 8px; color: var(--gold2); text-shadow: 0 2px 12px #000; }
+.scene-banner { position: absolute; top: 76px; left: 0; right: 0; text-align: center; color: var(--dim); letter-spacing: 6px; font-size: 14px; }
+/* 立绘占满两侧，下缘没入对话框；四边羽化，融进背景 */
+.scene-port { position: absolute; top: 104px; --pw: min(37vw, calc((100vh - 170px) * 0.75)); width: var(--pw); pointer-events: none; }
+.scene-port.left { left: 5%; } .scene-port.right { right: 5%; }
+canvas.portrait.scene-img { display: block; width: var(--pw) !important; height: calc(var(--pw) * 4 / 3) !important; border: 0; border-radius: 4px; background: none; transition: filter .25s; -webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 5%, #000 78%, transparent); -webkit-mask-composite: source-in; mask-composite: intersect; }
+canvas.portrait.scene-img.dim { filter: brightness(0.56) saturate(0.7); }
+.scene-panel { position: absolute; left: 12%; right: 12%; bottom: 28px; min-height: 140px; background: rgba(14,16,24,0.93); border: 1px solid #5a4f38; border-radius: 6px; padding: 14px 22px 12px; box-shadow: 0 -6px 30px #000a; }
 .scene-name { color: var(--gold2); font-family: var(--serif); font-size: 20px; min-height: 26px; letter-spacing: 2px; }
 .scene-text { font-size: 18px; line-height: 1.9; min-height: 60px; font-family: var(--serif); }
 .scene-text.narr { color: #cfc8b4; font-style: normal; text-indent: 2em; }

@@ -374,7 +374,7 @@ export class BattleView {
     const b = this.battle;
     const my = this.mySide();
     this.hudTime.textContent = `${Math.floor(b.time / 60)}:${String(Math.floor(b.time % 60)).padStart(2, '0')}`;
-    if (this.opts.showFps) this.fpsEl.textContent = `FPS ${this.fps} · 单位 ${b.alive[0].length + b.alive[1].length}`;
+    if (this.opts.showFps) this.fpsEl.textContent = `${this.fps} 帧 · 单位 ${b.alive[0].length + b.alive[1].length}`;
     // 双方兵力条
     const rem = (side: 0 | 1) => {
       let t = 0;

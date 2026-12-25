@@ -46,7 +46,17 @@ export function modal(root: HTMLElement, title: string, body: Child, opts: { wid
   return handle;
 }
 
+/** 剧情对话期间的提示先扣下，对话结束后再依次弹出，不盖住标题也不会漏看 */
+const held: Array<[string, boolean]> = [];
+export function holdToasts(root: HTMLElement): void {
+  root.querySelectorAll('.toast').forEach((t) => { held.push([t.textContent ?? '', t.classList.contains('err')]); t.remove(); });
+}
+export function releaseToasts(root: HTMLElement): void {
+  setTimeout(() => { if (root.querySelector('.scene-overlay')) return; for (const [t, e] of held.splice(0).slice(-5)) toast(root, t, e); }, 200);
+}
+
 export function toast(root: HTMLElement, text: string, err = false): void {
+  if (root.querySelector('.scene-overlay')) { held.push([text, err]); return; }
   let wrap = root.querySelector('.toast-wrap') as HTMLElement | null;
   if (!wrap) { wrap = h('div', { class: 'toast-wrap' }); root.appendChild(wrap); }
   while (wrap.childElementCount >= 5) wrap.firstElementChild!.remove(); // 至多同时五条

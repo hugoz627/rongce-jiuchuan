@@ -1,8 +1,10 @@
 /** 立绘入库：把一批原图裁成 3:4、缩到 480×640、压成 WebP，并生成合集图供人检查。
- *  用法：npx tsx scripts/import-portraits.ts <原图目录> [--out 目录] [--sheet 目录] [--dry]
- *  原图命名 general-<id>.jpg（也认 .jpeg/.png/.webp）；可分批导入，已有的同号图会被替换。
+ *  用法：npx tsx scripts/import-portraits.ts <原图目录> [--out 目录] [--sheet 目录] [--dry] [--force]
+ *  原图命名 general-<id>.jpg（也认 .jpeg/.png/.webp）。可反复运行：按原图内容比对，只处理新增和有变动的，--force 全部重做。
+ *  只读取原图目录，不会写入。
  *  不联网、不改原图；压缩用 Playwright 自带的 Chromium 完成，无需另装图像库。 */
-import { chromium } from '@playwright/test';
+import { chromium, Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GENERALS } from '../src/data/generals';
@@ -12,7 +14,7 @@ export const MAX_ONE = 44 * 1024;
 export const MAX_ALL = 7.5 * 1024 * 1024;
 const args = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1]! : d; };
-const src = args[0]; const out = opt('--out', 'src/assets/portraits'); const sheetDir = opt('--sheet', 'docs/shots/portraits'); const dry = args.includes('--dry');
+const src = args[0]; const out = opt('--out', 'src/assets/portraits'); const sheetDir = opt('--sheet', 'docs/shots/portraits'); const dry = args.includes('--dry'); const force = args.includes('--force');
 if (!src || src.startsWith('--') || !fs.existsSync(src)) { console.error('用法：npx tsx scripts/import-portraits.ts <原图目录> [--out 目录] [--sheet 目录] [--dry]'); process.exit(2); }
 
 const found = new Map<number, string>(); const skipped: string[] = [];
@@ -21,12 +23,17 @@ if (skipped.length) console.log('跳过（名称不合或编号不存在）：',
 if (!found.size) { console.error('没有找到 general-<id>.jpg'); process.exit(1); }
 fs.mkdirSync(out, { recursive: true }); fs.mkdirSync(sheetDir, { recursive: true });
 const cropFile = path.join(out, 'crops.json'); const crops: Record<string, [number, number, number]> = fs.existsSync(cropFile) ? JSON.parse(fs.readFileSync(cropFile, 'utf8')) : {};
+// 原图指纹：同一张图不重复压缩
+const markFile = path.join(out, 'imported.json'); const marks: Record<string, string> = fs.existsSync(markFile) ? JSON.parse(fs.readFileSync(markFile, 'utf8')) : {};
+const sum = (f: string) => createHash('sha1').update(fs.readFileSync(f)).digest('hex').slice(0, 12);
+const todo = [...found].sort((a, b) => a[0] - b[0]).filter(([id, f]) => force || !fs.existsSync(path.join(out, `${id}.webp`)) || marks[id] !== sum(f));
 const mime = (f: string) => (/png$/i.test(f) ? 'image/png' : /webp$/i.test(f) ? 'image/webp' : 'image/jpeg');
 
-const browser = await chromium.launch(); const page = await browser.newPage(); const warn: string[] = [];
-await page.setContent('<body></body>');
-await page.evaluate('window.__name = (f) => f'); // tsx 编译时插入的辅助函数，页面里没有
-for (const [id, file] of [...found].sort((a, b) => a[0] - b[0])) {
+const browser = await chromium.launch(); const warn: string[] = [];
+const open = async () => { const p = await browser.newPage(); await p.setContent('<body></body>'); await p.evaluate('window.__name = (f) => f'); return p; }; // __name：tsx 编译时插入的辅助函数，页面里没有
+const page = await open();
+const work = async (page: Page) => { for (let job = todo.shift(); job; job = todo.shift()) {
+  const [id, file] = job;
   const url = `data:${mime(file)};base64,${fs.readFileSync(file).toString('base64')}`;
   const r = await page.evaluate(async ([u, W, H, cap]) => {
     const im = new Image(); im.src = u as string; try { await im.decode(); } catch { return null; }
@@ -45,8 +52,10 @@ for (const [id, file] of [...found].sort((a, b) => a[0] - b[0])) {
   if (!r) { warn.push(`${id} ${g.name}：无法解码，已跳过`); continue; }
   const buf = Buffer.from(r.b64, 'base64'); const ratio = r.w / r.h;
   if (r.w < IMG_W) warn.push(`${id} ${g.name}：原图仅 ${r.w}×${r.h}，放大后会发虚`); if (Math.abs(ratio - 0.75) > 0.04) warn.push(`${id} ${g.name}：比例 ${r.w}×${r.h} 不是 3:4，已裁边`); if (r.q < 0.55) warn.push(`${id} ${g.name}：细节过多，画质压到 ${r.q.toFixed(2)}`); if (buf.length > MAX_ONE) warn.push(`${id} ${g.name}：${(buf.length / 1024).toFixed(1)} KB 超出单张预算`);
-  if (!dry) fs.writeFileSync(path.join(out, `${id}.webp`), buf);
-}
+  if (!dry) { fs.writeFileSync(path.join(out, `${id}.webp`), buf); marks[id] = sum(file); }
+} };
+const n = todo.length; await Promise.all([work(page), work(await open())]);
+if (!dry && n) fs.writeFileSync(markFile, '{\n' + Object.keys(marks).map(Number).sort((a, b) => a - b).map((k) => `  "${k}": "${marks[k]}"`).join(',\n') + '\n}\n');
 // 合集图：每页 40 人，上为全幅，左下角叠头像裁切效果
 const have = GENERALS.filter((g) => fs.existsSync(path.join(out, `${g.id}.webp`))); const PAGE = 40; const COLS = 8;
 for (let p = 0; p * PAGE < have.length; p++) {
@@ -60,7 +69,9 @@ for (let p = 0; p * PAGE < have.length; p++) {
 }
 await browser.close();
 const total = have.reduce((a, g) => a + fs.statSync(path.join(out, `${g.id}.webp`)).size, 0); const miss = GENERALS.filter((g) => !have.includes(g));
-console.log(`本批 ${found.size} 张；库中共 ${have.length}/${GENERALS.length} 张，合计 ${(total / 1048576).toFixed(2)} MB（预算 ${MAX_ALL / 1048576} MB），内嵌进单文件约增加 ${((total * 4) / 3 / 1048576).toFixed(2)} MB`);
+console.log(`目录里 ${found.size} 张，其中新增或有变动 ${n} 张；库中共 ${have.length}/${GENERALS.length} 张，合计 ${(total / 1048576).toFixed(2)} MB（预算 ${MAX_ALL / 1048576} MB），内嵌进单文件约增加 ${((total * 4) / 3 / 1048576).toFixed(2)} MB`);
 if (warn.length) console.log('提醒：\n  ' + warn.join('\n  '));
+const uncut = have.filter((g) => !crops[g.id]);
+if (uncut.length) console.log(`尚未单独定头像框（用默认框，请看合集图后在 crops.json 里调）：${uncut.map((g) => g.id + g.name).join(' ')}`);
 if (miss.length) console.log(`尚缺 ${miss.length} 人（以代码画像顶上）：${miss.map((g) => g.id + g.name).join(' ')}`);
 if (total > MAX_ALL) { console.error('总体积超出预算'); process.exit(1); }

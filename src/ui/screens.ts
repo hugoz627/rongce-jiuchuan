@@ -177,7 +177,7 @@ export function openSettings(app: App): void {
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '音效音量'), sfx),
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '默认游戏速度'), spd),
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '画质'), q),
-    h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '显示帧率'), fps),
+    h('div', { class: 'row' }, h('span', { style: { width: '130px' } }, '显示帧率与单位数'), fps),
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '每季度自动存档'), as),
     h('hr', { style: { width: '100%', borderColor: '#333' } }),
     h('div', { class: 'dim' }, '快捷键：' + SHORTCUTS.slice(0, 6).map(([k, v]) => `${k} ${v.split('（')[0]}`).join('；') + '……（完整列表见“帮助”）')), { width: 520, id: 'settings', buttons: h('button', { class: 'primary', onclick: () => m.close() }, '完成') });

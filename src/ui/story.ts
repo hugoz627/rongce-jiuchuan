@@ -1,6 +1,6 @@
 /** 剧情对话画面与任务界面。 */
 import { AppApi } from './appapi';
-import { bar, clear, h, modal } from './dom';
+import { bar, clear, h, holdToasts, modal, releaseToasts } from './dom';
 import { portrait } from './portrait';
 import { GameState, QuestState } from '../core/types';
 import { Eff, STORY_OF, questDef } from '../data/quests';
@@ -57,25 +57,29 @@ export function showScene(app: AppApi, id: string, ctx: Record<string, number>):
     const hint = h('div', { class: 'scene-hint' }, '点击或按空格继续');
     const choiceBox = h('div', { class: 'scene-choices' });
     const panel = h('div', { class: 'scene-panel' }, nameEl, textEl, choiceBox, hint);
-    el.append(h('div', { class: 'scene-title' }, sc.title), banner, left, right, panel);
+    const back = h('div', { class: 'scene-back' });
+    el.append(back, left, right, h('div', { class: 'scene-title' }, sc.title), banner, panel);
+    holdToasts(app.root);
     app.root.appendChild(el);
-    const seen: number[] = [];
+    // 立绘左右两席：开场即坐定最先开口的两人；第三人开口时，换下较久没说话的那位
+    const seats: number[] = [...new Set(sc.lines.filter((l) => l.who >= 0).map((l) => l.who))].slice(0, 2);
+    const spoke = new Map<number, number>();
+    const seat = (who: number) => { if (who < 0 || seats.includes(who)) return; if (seats.length < 2) seats.push(who); else seats[(spoke.get(seats[0]!) ?? -1) <= (spoke.get(seats[1]!) ?? -1) ? 0 : 1] = who; };
+    let shown = '';
     const show = () => {
       const ln = sc.lines[i]!;
       typed = 0;
       clear(nameEl); clear(textEl);
-      if (ln.who >= 0 && !seen.includes(ln.who)) seen.push(ln.who);
-      // 立绘：最近两位发言者分列左右
+      seat(ln.who);
+      if (ln.who >= 0) spoke.set(ln.who, i);
       const spk = ln.who >= 0 ? ln.who : -1;
-      const sides = seen.slice(-2);
-      clear(left); clear(right);
-      sides.forEach((gid, k) => {
-        const holder = sides.length === 1 ? left : k === 0 ? left : right;
-        const p = portrait(gid, 200, undefined, true);
-        p.classList.add('scene-img');
-        if (gid !== spk) p.classList.add('dim');
-        holder.appendChild(p);
-      });
+      if (shown !== seats.join()) {
+        shown = seats.join();
+        clear(left); clear(right); clear(back);
+        seats.forEach((gid, k) => { const p = portrait(gid, 440, undefined, true); p.classList.add('scene-img'); p.dataset.gen = String(gid); (k ? right : left).appendChild(p); });
+        if (seats.length) back.appendChild(portrait(seats[0]!, 160, undefined, true));
+      }
+      el.querySelectorAll('canvas.scene-img').forEach((p) => p.classList.toggle('dim', Number((p as HTMLElement).dataset.gen) !== spk));
       if (ln.who >= 0) nameEl.textContent = `${s.generals[ln.who]!.name} ${loreOf(ln.who).traits.join('·')}`;
       else nameEl.textContent = '';
       textEl.classList.toggle('narr', ln.who < 0);
@@ -90,9 +94,10 @@ export function showScene(app: AppApi, id: string, ctx: Record<string, number>):
     const close = (choice: string | null) => {
       clearInterval(timer);
       window.removeEventListener('keydown', key, true);
-      el.remove();
       finishScene(app.state, id, choice, ctx);
-      app.refresh();
+      app.refresh(); // 画面还在时刷新，新提示一并扣下，按先后次序弹出
+      el.remove();
+      releaseToasts(app.root);
       resolve();
     };
     const next = () => {
