@@ -8,9 +8,15 @@ export const FIELD_W = 1600;
 export const FIELD_H = 380;
 export const MAX_ACTIVE = 3;
 export const BATTLE_TIME_LIMIT = 260;
+export const DYING_TIME = 1.1;
 export type Order = 'advance' | 'hold' | 'fallback' | 'charge' | 'flee';
 export type HeroOrder = 'follow' | 'duel' | 'hold' | 'retreat';
 export type Terrain = 'plain' | 'forest' | 'hill' | 'river';
+
+export type Scenery = 'plain' | 'hill' | 'forest' | 'river' | 'snow';
+export type Weather = 'clear' | 'cloudy' | 'rain' | 'fog' | 'snow' | 'wind';
+export type DayLight = 'dawn' | 'day' | 'dusk';
+export interface BattleLook { scenery: Scenery; weather: Weather; light: DayLight }
 
 export interface BGeneral {
   id: number;
@@ -42,6 +48,8 @@ export interface BattleSetup {
   terrain: Terrain;
   sides: [BSide, BSide];
   siege?: { defenderSide: 0 | 1; wall: number; cityName: string };
+  /** 只影响画面：景致、天气、时辰 */
+  look?: BattleLook;
   title: string;
 }
 
@@ -61,6 +69,9 @@ export interface Ent {
   dotP: number; dotT: number; ttl: number;
   dead: boolean; deadT: number; fled: boolean; hit: number; atkAnim: number; anim: number;
   heroOrder: HeroOrder;
+  sx: number; sy: number; // 阵位：相对阵心，sx 向后为正
+  face: 1 | -1; // 朝向
+  fighting: boolean; // 正与人交手（离开阵位）
 }
 
 export interface Group {
@@ -86,6 +97,17 @@ export interface Group {
   heroDown: boolean;
   heroFled: boolean;
   enterT: number;
+  ax: number; ay: number; // 阵心
+  half: number; // 阵形半高
+  near: number; // 阵心到最近敌人的距离
+  nearY: number;
+  thinkT: number;
+  refitT: number;
+  idleT: number; // 接敌却无人可打的时长
+  cohesion: number; // 队伍跟不上时放慢
+  lastRefit: number;
+  busy: number; // 正在交手者所占比例
+  fdir: 1 | -1; // 阵面朝向：两军错身而过后须转身
 }
 
 export type FxKind = string;
@@ -134,6 +156,7 @@ export class Battle {
   k = 1;
   nextId = 1;
   private pending: Pending[] = [];
+  private flip = false;
   private towerT = 0;
   private endCheckT = 0;
   private spawnWait: [number, number] = [0, 0];
@@ -158,6 +181,7 @@ export class Battle {
           idx: this.groups.length, side, gen, status: 'queued', slot: -1, order: 'advance', heroOrder: 'follow', morale: 70 + Math.min(20, (gen.lv + gen.wu / 10) * 0.8) + (gen.moraleBonus ?? 0),
           routed: false, hero: null, ents: [], per: this.per, startTroops: gen.troops, sprites0: 0, kills: 0, heroKills: 0,
           mp: gen.maxMp * 0.6, maxMp: gen.maxMp, cds: gen.skills.map(() => 0), heroDown: false, heroFled: false, enterT: 0,
+          ax: 0, ay: 0, half: 60, near: 9999, nearY: FIELD_H / 2, thinkT: 0, refitT: 0, idleT: 0, cohesion: 1, busy: 0, lastRefit: 0, fdir: side === 0 ? 1 : -1,
         };
         this.groups.push(g);
       });
@@ -199,36 +223,39 @@ export class Battle {
     const siege = this.setup.siege;
     const isDef = siege && siege.defenderSide === g.side;
     const dir = g.side === 0 ? 1 : -1;
-    const bandH = FIELD_H / MAX_ACTIVE;
     const bandY = 18 + slot * ((FIELD_H - 36) / MAX_ACTIVE);
-    const bh = Math.min(bandH - 8, 108);
-    // 基准位置
+    const midY = bandY + (FIELD_H - 36) / MAX_ACTIVE / 2;
+    const onWall = !!(isDef && this.gate && !this.gate.broken && u.ranged);
+    const pos = onWall ? wallSlots(n) : formationSlots(fm.layout, n, this.rng, spread(u));
+    const depth = pos.reduce((m, p) => Math.max(m, p.x), 0);
+    // 阵心（最前一列的中点）
     let baseX: number;
-    if (isDef && this.gate) baseX = g.side === 1 ? this.gate.x + 40 : this.gate.x - 40;
-    else baseX = g.side === 0 ? (initial ? 60 : -20) : (initial ? FIELD_W - 60 : FIELD_W + 20);
-    const pos = layoutPositions(fm.layout, n, this.rng);
-    const rows = Math.max(1, Math.min(10, Math.round(bh / 11)));
-    const spacingX = 12;
+    if (isDef && this.gate) baseX = this.gate.x - dir * (onWall ? 8 : 46);
+    else if (initial) baseX = g.side === 0 ? Math.max(90, depth + 30) : FIELD_W - Math.max(90, depth + 30);
+    else baseX = g.side === 0 ? -20 : FIELD_W + 20;
+    g.ax = baseX; g.ay = midY; g.half = pos.reduce((m, p) => Math.max(m, Math.abs(p.y)), 20) + 6;
     const tm = this.terrainMods;
-    const atkMul = (1 + (gen.wu - 60) / 200 + gen.lv * 0.005 + (gen.atkMul ?? 0)) * fm.atk * (u.cavalry ? tm.cavAtk : 1) * (u.ranged ? tm.rangedAtk : 1);
+    const atkMul = (1 + (gen.wu - 60) / 200 + gen.lv * 0.005 + (gen.atkMul ?? 0)) * fm.atk * (u.cavalry ? tm.cavAtk : 1) * (u.ranged ? tm.rangedAtk * 0.8 : 1); // 列阵行进较慢，远程伤害相应下调
     const defMul = (1 + (gen.zhi - 60) / 300 + (gen.defMul ?? 0)) * fm.def * tm.def;
     const spdMul = fm.spd * tm.spd * (u.cavalry ? tm.cavSpd : 1) * (1 + gen.spdBonus / 100);
     const rangeMul = u.ranged ? tm.rangedRange : 1;
     const k = this.k;
     for (let i = 0; i < n; i++) {
       const p = pos[i]!;
-      // p.x: 0 前 -> 1 后；p.y: 0..1
-      const col = p.x * Math.ceil(n / rows);
-      const x = baseX - dir * (col * spacingX) + (this.rng.next() - 0.5) * 3;
-      const y = bandY + p.y * bh + (this.rng.next() - 0.5) * 2;
+      const x = baseX - dir * p.x + (this.rng.next() - 0.5) * 2;
+      const y = midY + p.y + (this.rng.next() - 0.5) * 2;
       const e = this.makeEnt(g, false, u, x, y, 1, atkMul, defMul, spdMul, rangeMul, k);
+      e.sx = p.x; e.sy = p.y;
       g.ents.push(e);
       this.alive[g.side].push(e);
     }
     // 武将
-    const hx = baseX + dir * 18;
-    const hy = bandY + bh / 2;
+    const hollow = fm.layout === 'crane' || fm.layout === 'crescent'; // 凹形阵主将居中
+    const heroBack = onWall ? 30 : hollow ? 8 : -26;
+    const hx = baseX - dir * heroBack;
+    const hy = midY;
     const hero = this.makeHero(g, u, hx, hy, spdMul, rangeMul, fm.def);
+    hero.sx = heroBack; hero.sy = 0;
     g.hero = hero;
     this.speeches.push({ gi: g.idx, kind: 'enter' });
     g.ents.push(hero);
@@ -246,6 +273,7 @@ export class Battle {
       range: u.range * rangeMul, cd: u.cd, cdLeft: this.rng.next() * u.cd, tgt: null, tgtT: this.rng.next() * 0.5, stun: 0, slow: 0, slowT: 0,
       atkUp: 0, atkUpT: 0, defUp: 0, defUpT: 0, spdUp: 0, spdUpT: 0, atkDn: 0, atkDnT: 0, defDn: 0, defDnT: 0, dotP: 0, dotT: 0, ttl: summon ? 20 : 0,
       dead: false, deadT: 0, fled: false, hit: 0, atkAnim: 0, anim: this.rng.next() * 6, heroOrder: 'follow',
+      sx: 0, sy: 0, face: g.side === 0 ? 1 : -1, fighting: false,
     };
   }
 
@@ -297,7 +325,10 @@ export class Battle {
         for (let i = 0; i < g.cds.length; i++) g.cds[i] = Math.max(0, g.cds[i]! - dt);
       }
     }
-    for (const side of [0, 1] as const) {
+    for (const g of this.groups) if (g.status === 'active') this.moveAnchor(g, dt);
+    // 先后手逐步轮换，避免某一方总是后动而占便宜
+    this.flip = !this.flip;
+    for (const side of this.flip ? ([0, 1] as const) : ([1, 0] as const)) {
       const arr = alive[side];
       for (let i = 0; i < arr.length; i++) this.updateEnt(arr[i]!, dt);
     }
@@ -317,7 +348,7 @@ export class Battle {
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const e = this.dying[i]!;
       e.deadT += dt;
-      if (e.deadT > 0.9) this.dying.splice(i, 1);
+      if (e.deadT > DYING_TIME) this.dying.splice(i, 1);
     }
     // 延迟技能
     for (let i = this.pending.length - 1; i >= 0; i--) {
@@ -366,6 +397,81 @@ export class Battle {
       if (!g.routed) g.morale = Math.min(100, g.morale + 0.02);
     }
     for (const side of [0, 1] as const) if (this.groups.some((g) => g.side === side && g.status === 'queued')) this.fillSlots(side);
+  }
+
+  /** 阵心推进：全队按阵形整体前进，接敌后缓缓压上，让后列补位 */
+  private moveAnchor(g: Group, dt: number): void {
+    const u = UNITS[g.gen.unit]!;
+    g.thinkT -= dt;
+    if (g.thinkT <= 0) {
+      g.thinkT = 0.3;
+      let dir: 1 | -1 = g.fdir;
+      let best = Infinity; let by = g.ay; let bx = g.ax + dir * 100; let lag = 0; let n = 0; let busy = 0;
+      for (const f of this.alive[1 - g.side]) {
+        if (f.dead || f.fled) continue;
+        const dx = Math.abs(f.x - g.ax); const dy = Math.max(0, Math.abs(f.y - g.ay) - g.half * 0.6);
+        const d = dx + dy * 2.6; // 先打正面之敌
+        if (d < best) { best = d; by = f.y; bx = f.x; }
+      }
+      if ((bx - g.ax) * dir < -70 && !(this.gate && !this.gate.broken)) { dir = -dir as 1 | -1; g.fdir = dir; }
+      for (const e of g.ents) { if (e.dead || e.fled || e.isSummon) continue; n++; if (e.fighting) busy++; else lag += Math.abs(g.ax - dir * e.sx - e.x); }
+      g.near = best; g.nearY = by; g.busy = n ? busy / n : 0;
+      g.idleT = best < 160 && busy === 0 ? g.idleT + 0.3 : 0;
+      g.cohesion = n > 0 && lag / n > 34 ? 0.45 : 1;
+    }
+    const dir = g.fdir;
+    g.refitT -= dt;
+    if (g.refitT <= 0) { g.refitT = 2.4; this.refit(g); }
+    const order = g.order;
+    if (order === 'flee' || order === 'hold' || g.routed) return;
+    const spd = u.spd * (FORMATIONS[g.gen.formation]?.spd ?? 1) * this.terrainMods.spd * (u.cavalry ? this.terrainMods.cavSpd : 1) * (1 + g.gen.spdBonus / 100) * g.cohesion;
+    if (order === 'fallback') {
+      const home = g.side === 0 ? 220 : FIELD_W - 220;
+      const back = g.side === 0 ? 1 : -1;
+      const dist = (g.ax - home) * back;
+      if (dist > 0) g.ax -= back * Math.min(dist, spd * 0.8 * dt);
+      return;
+    }
+    const stop = u.ranged ? u.range * 0.82 : 8;
+    let v = order === 'charge' ? spd * 1.25 : spd;
+    if (g.near < stop + 26) v = u.ranged || g.busy > 0.3 ? 0 : v * 0.35; // 前列已接战则后列止步，不往人堆里挤
+    let nx = g.ax + dir * v * dt;
+    const gate = this.gate;
+    if (gate && !gate.broken && g.side === gate.attSide) {
+      // 城门未破：阵线止于城下
+      const lim = gate.x - dir * (u.ranged ? Math.min(150, u.range * 0.75) : 12);
+      if ((nx - lim) * dir > 0) nx = (g.ax - lim) * dir > 0 ? g.ax : lim;
+    }
+    g.ax = Math.max(20, Math.min(FIELD_W - 20, nx));
+    // 向敌阵所在的横列靠拢；破门后收拢到缺口
+    const ty = gate && gate.broken && (gate.x - g.ax) * dir > -60 && g.side === gate.attSide ? gate.y : g.nearY;
+    const room = Math.min(FIELD_H / 2 - 12, g.half);
+    // 各队守住自己的横列，正面无敌时才向旁支援
+    const lane = 18 + (g.slot + 0.5) * ((FIELD_H - 36) / MAX_ACTIVE);
+    const drift = gate && gate.broken ? 400 : g.near < 330 && Math.abs(g.nearY - lane) < 90 ? 26 : 150;
+    const goal = Math.max(room + 10, Math.min(FIELD_H - room - 10, Math.max(lane - drift, Math.min(lane + drift, ty))));
+    if (g.near < 520) g.ay += Math.sign(goal - g.ay) * Math.min(Math.abs(goal - g.ay), spd * 0.45 * dt);
+  }
+
+  /** 减员后重整：以现有人数重新成阵，就近入位 */
+  private refit(g: Group): void {
+    if (g.routed || g.order === 'flee') return;
+    const men = g.ents.filter((e) => !e.dead && !e.fled && !e.isHero && !e.isSummon);
+    const siege = this.setup.siege;
+    if (siege && siege.defenderSide === g.side && UNITS[g.gen.unit]!.ranged && this.gate && !this.gate.broken) return;
+    if (men.length < 4 || men.length > g.lastRefit * 0.88) { if (!g.lastRefit) g.lastRefit = men.length; return; }
+    g.lastRefit = men.length;
+    const slots = formationSlots((FORMATIONS[g.gen.formation] ?? FORMATIONS[0]!).layout, men.length, this.rng, spread(UNITS[g.gen.unit]!));
+    const dir = g.fdir;
+    // 前排的位置给最靠前的人；同一深度内按上下次序，少走弯路
+    slots.sort((a, b) => a.x - b.x || a.y - b.y);
+    men.sort((a, b) => (b.x - a.x) * dir || a.id - b.id);
+    for (let i = 0; i < men.length; i += 8) {
+      const ss = slots.slice(i, i + 8).sort((a, b) => a.y - b.y);
+      const ms = men.slice(i, i + 8).sort((a, b) => a.y - b.y || a.id - b.id);
+      ms.forEach((m, k) => { m.sx = ss[k]!.x; m.sy = ss[k]!.y; });
+    }
+    g.half = slots.reduce((m, p) => Math.max(m, Math.abs(p.y)), 20) + 6;
   }
 
   private fireTowers(): void {
@@ -424,8 +530,12 @@ export class Battle {
     const spdNow = e.spd * (1 + e.spdUp) * (1 - e.slow) * (charging ? 1.25 : 1) * (order === 'flee' ? 1.1 : 1);
 
     if (order === 'flee') {
-      e.tgt = null;
-      this.moveBy(e, -dirFwd * spdNow * dt, 0);
+      e.tgt = null; e.fighting = false; e.face = -dirFwd as 1 | -1;
+      const run = spdNow * (1 + ((e.id * 7) % 10) * 0.025) * dt;
+      // 破门入城后溃退：先奔向缺口，才出得去
+      const wayOut = this.gate && e.side === this.gate.attSide && (e.x - this.gate.x) * dirFwd > -4 && Math.abs(e.y - this.gate.y) > this.gate.half * 0.7;
+      if (wayOut) this.moveBy(e, (e.x - this.gate!.x) * dirFwd < 14 ? dirFwd * run * 0.3 : -dirFwd * run * 0.2, Math.sign(this.gate!.y - e.y) * run);
+      else this.moveBy(e, -dirFwd * run, 0);
       if ((e.side === 0 && e.x < -30) || (e.side === 1 && e.x > FIELD_W + 30)) { e.fled = true; }
       return;
     }
@@ -452,24 +562,24 @@ export class Battle {
         moveY = dy * inv * stepLen;
       }
     } else {
-      // 无目标
-      if (this.gate && !this.gate.broken && e.side === this.gate.attSide && !e.isSummon && order !== 'fallback') {
-        // 攻城：靠近城墙攻击
-        const gx = this.gate.x - dirFwd * (e.range > 60 ? e.range * 0.8 : 6);
-        const dist = (gx - e.x) * dirFwd;
-        if (dist > 4) { moveX = dirFwd * Math.min(dist, spdNow * dt); }
-        else if (e.cdLeft <= 0 && UNITS[e.unit]!.siege > 0) this.hitGate(e);
-        if (e.range > 60) moveY = (this.gate.y - e.y) * Math.min(1, dt * 0.5);
-      } else if (order === 'advance' || charging) {
-        moveX = dirFwd * spdNow * dt;
-        // 门破后向缺口汇聚
-        if (this.gate && this.gate.broken) moveY = Math.sign(this.gate.y - e.y) * Math.min(Math.abs(this.gate.y - e.y), spdNow * dt * 0.5);
-      } else if (order === 'fallback') {
-        const home = e.side === 0 ? 180 : FIELD_W - 180;
-        const dist = (home - e.x) * dirFwd;
-        if (dist < -6) moveX = dirFwd * Math.max(dist, -spdNow * dt * 0.8);
+      // 无目标：守城方不动，攻城方叩门，其余归阵位
+      const gate = this.gate;
+      const wallGap = gate ? (gate.x - e.x) * dirFwd : 0;
+      if (gate && !gate.broken && e.side === gate.attSide && !e.isSummon && order !== 'fallback' && order !== 'hold' && e.range < 60 && wallGap < 44 + e.range * 0.5) {
+        if (e.cdLeft <= 0 && UNITS[e.unit]!.siege > 0) this.hitGate(e);
+        if (wallGap > e.range * 0.6) moveX = dirFwd * Math.min(wallGap - e.range * 0.6, spdNow * dt * 0.6);
+      } else if (gate && !gate.broken && e.side === gate.attSide && e.range >= 60 && order !== 'hold' && wallGap < e.range && e.cdLeft <= 0 && UNITS[e.unit]!.siege > 0) this.hitGate(e);
+      if (!moveX) {
+        const gx = e.isSummon ? e.x + dirFwd * 20 : g.ax - g.fdir * e.sx;
+        const gy = e.isSummon ? e.y : Math.max(10, Math.min(FIELD_H - 10, g.ay + e.sy));
+        const dx = gx - e.x; const dy = gy - e.y; const d = Math.hypot(dx, dy);
+        if (d > 1.5) { const v = Math.min(d, spdNow * (d > 30 ? 1.3 : 1.05) * dt); moveX = (dx / d) * v; moveY = (dy / d) * v; }
       }
     }
+    e.fighting = !!t;
+    if (t) e.face = t.x >= e.x ? 1 : -1;
+    else if (Math.abs(moveX) > 0.25) e.face = moveX > 0 ? 1 : -1;
+    else e.face = g.fdir;
     if (order === 'fallback' && t) {
       // 后退：如果有敌近身，边打边退
       const dx = t.x - e.x;
@@ -506,7 +616,9 @@ export class Battle {
     let best: Ent | null = null;
     let bd = Infinity;
     const u = UNITS[e.unit]!;
-    const aggro = order === 'hold' ? e.range + 90 : order === 'fallback' ? e.range + 40 : 5000;
+    // 士兵只迎击近处之敌，平时守着阵位；残队或久无对手时才自由索敌
+    const loose = e.isSummon || g.idleT > 3 || (e.isHero && g.heroOrder === 'duel') || g.ents.length < 9;
+    const aggro = order === 'hold' ? e.range + 60 : order === 'fallback' ? e.range + 40 : loose ? 5000 : u.ranged ? e.range + 12 : (e.isHero ? 110 : u.cavalry ? 58 : 46) + (order === 'charge' ? 26 : 0);
     const aggro2 = aggro * aggro;
     const duel = e.isHero && g.heroOrder === 'duel';
     const wallBlock = this.gate && !this.gate.broken;
@@ -534,7 +646,7 @@ export class Battle {
     const u = UNITS[e.unit]!;
     const spdUp = 1 + (e.atkUp > 0 ? 0.1 : 0);
     e.cdLeft = e.cd / spdUp;
-    e.atkAnim = 0.22;
+    e.atkAnim = 0.34;
     const mul = (1 + e.atkUp - e.atkDn) * (order_is_charge(g) ? 1.2 : 1);
     let cover = 1;
     if (this.gate && !this.gate.broken && e.side === this.gate.attSide && u.splash === 0) cover = 0.8;
@@ -567,7 +679,7 @@ export class Battle {
     const gate = this.gate!;
     const u = UNITS[e.unit]!;
     e.cdLeft = e.cd;
-    e.atkAnim = 0.22;
+    e.atkAnim = 0.34;
     const dmg = e.atk * u.siege * (e.isHero ? 0.6 : 1) * (1 + e.atkUp);
     gate.hp -= dmg;
     gate.flash = 0.15;
@@ -587,7 +699,7 @@ export class Battle {
     let mul = 100 / (100 + def * 4);
     if (att) mul *= counterMul(att.unit as any, tgt.unit as any);
     const dmg = raw * mul;
-    if (!dot) tgt.hit = 0.12;
+    if (!dot) tgt.hit = 0.2;
     tgt.hp -= dmg;
     if (tgt.hp <= 0) {
       tgt.dead = true;
@@ -618,7 +730,7 @@ export class Battle {
 
   /** 邻近分离，避免叠成一团 */
   private separate(): void {
-    const cell = 14;
+    const cell = 22;
     const cols = Math.ceil((FIELD_W + 80) / cell);
     const rows = Math.ceil(FIELD_H / cell) + 2;
     if (this.gridHead.length !== cols * rows) this.gridHead = new Int32Array(cols * rows);
@@ -648,13 +760,15 @@ export class Battle {
           while (j >= 0) {
             if (j !== i) {
               const o = list[j]!;
-              const dx = e.x - o.x;
-              const dy = e.y - o.y;
+              const both = UNITS[e.unit]!.cavalry && UNITS[o.unit]!.cavalry;
+              const dx = (e.x - o.x) * (both ? 0.62 : 1);
+              const dy = (e.y - o.y) * 1.12;
               const d2 = dx * dx + dy * dy;
-              const r = e.isHero || o.isHero ? 11 : 8;
+              const big = UNITS[e.unit]!.cavalry || UNITS[o.unit]!.cavalry;
+              const r = e.isHero || o.isHero ? 15 : big ? 14.5 : 12;
               if (d2 < r * r) {
                 const d = Math.sqrt(d2) || 0.01;
-                const push = (r - d) * 0.22;
+                const push = (r - d) * (both ? 0.36 : 0.27);
                 px += (dx / d || (e.id % 2 ? 1 : -1)) * push;
                 py += (dy / d || 0.5) * push;
               }
@@ -664,8 +778,8 @@ export class Battle {
         }
       }
       if (px || py) {
-        e.x += Math.max(-1.5, Math.min(1.5, px));
-        e.y = Math.max(10, Math.min(FIELD_H - 10, e.y + Math.max(-1.5, Math.min(1.5, py))));
+        e.x += Math.max(-2, Math.min(2, px));
+        e.y = Math.max(10, Math.min(FIELD_H - 10, e.y + Math.max(-2, Math.min(2, py))));
         if (gate && !gate.broken) {
           // 城门未破：双方都不能被挤过城墙
           const leftSide = e.side === gate.attSide ? gate.attSide === 0 : gate.attSide === 1;
@@ -959,33 +1073,53 @@ export function inShape(sk: SkillDef, ox: number, oy: number, dir: number, x: nu
   return Math.abs(across) <= sk.radius * (0.25 + 0.75 * (along / Math.max(1, sk.reach)));
 }
 
-/** 阵形布局：返回归一化坐标，x 0=最前 1=最后，y 0..1 */
-export function layoutPositions(layout: Layout, n: number, rng: Rng): Array<{ x: number; y: number }> {
-  const out: Array<{ x: number; y: number }> = [];
-  const rows = 10;
-  const cols = Math.max(1, Math.ceil(n / rows));
-  for (let i = 0; i < n; i++) {
-    const r = i % rows;
-    const c = Math.floor(i / rows);
-    const fy = rows > 1 ? r / (rows - 1) : 0.5;
-    const fx = cols > 1 ? c / cols : 0;
-    let x = fx;
-    let y = fy;
-    const mid = Math.abs(fy - 0.5) * 2; // 0 中心, 1 边缘
-    switch (layout) {
-      case 'wedge': x = fx + mid * 0.4; break; // 中心更靠前
-      case 'crane': x = fx + (1 - mid) * 0.4; break; // 两翼靠前
-      case 'crescent': x = fx + (1 - mid * mid) * 0.35; break;
-      case 'scale': x = fx + (r % 2) * 0.03; y = fy * 0.9 + 0.05; break;
-      case 'snake': y = 0.5 + (fy - 0.5) * 0.35; x = fx * (rows / 4) * 0.35 + (r % 2) * 0.02; break;
-      case 'scatter': x = fx + (rng.next() - 0.5) * 0.4; y = Math.max(0, Math.min(1, fy + (rng.next() - 0.5) * 0.4)); break;
-      default: break;
+export interface Slot { x: number; y: number }
+const FX = 18; // 前后间距
+const FY = 13; // 左右间距
+
+/** 阵形：返回每名士兵的阵位（x 向后为正，y 以阵心为 0），七种阵形轮廓各不相同 */
+export function formationSlots(layout: Layout, n: number, rng: Rng, wide: [number, number] = [1, 1]): Slot[] {
+  return baseSlots(layout, n, rng).map((s) => ({ x: s.x * wide[0], y: s.y * wide[1] }));
+}
+/** 骑兵占地更大 */
+const spread = (u: UnitDef): [number, number] => (u.cavalry ? [1.75, 1.16] : [1, 1]);
+function baseSlots(layout: Layout, n: number, rng: Rng): Slot[] {
+  const out: Slot[] = [];
+  const line = (count: number, x: (y: number) => number, dy = FY, shift = 0) => { for (let i = 0; i < count && out.length < n; i++) { const y = (i - (count - 1) / 2) * dy + shift; out.push({ x: x(y), y }); } };
+  switch (layout) {
+    case 'wedge': // 锋矢：一人为锋，逐列加宽，后接窄尾
+      for (let c = 0; out.length < n; c++) { const w = c < 5 ? c * 2 + 1 : c < 7 ? 9 : 5; line(w, (y) => c * (FX - 2) + Math.abs(y) * 0.35); }
+      break;
+    case 'scale': // 鱼鳞：弧形小队前后错落
+      for (let c = 0; out.length < n; c++) { const w = c % 2 ? 8 : 9; line(w, (y) => c * (FX - 4) + (y / 55) ** 2 * 24 + (Math.abs(Math.round(y / FY)) % 3 === 0 ? 0 : 5), FY); }
+      break;
+    case 'crane': { // 鹤翼：中军居后，两翼前伸，中空
+      const w = 9; for (let c = 0; out.length < n; c++) line(w, (y) => c * FX + (1 - Math.abs(y) / 56) * 96, FY + 1);
+      break;
     }
-    out.push({ x: Math.max(0, x), y });
+    case 'crescent': { // 偃月：中厚角薄的弯月
+      const rows = [4, 3, 2, 1, 0]; let c = 0;
+      while (out.length < n) { for (const r of rows) for (const s of r ? [1, -1] : [1]) { const thick = 1 - r / 5.2; if (out.length < n && (c * 0.36) % 1 <= thick) out.push({ x: c * (FX - 3) + (1 - (r / 4) ** 2) * 58, y: s * r * (FY + 0.5) }); } c++; }
+      break;
+    }
+    case 'snake': // 长蛇：三列纵队蜿蜒
+      for (let c = 0; out.length < n; c++) line(3, () => c * (FX - 3), FY, Math.sin(c * 0.55) * 26);
+      break;
+    case 'scatter': { // 散星：疏散而错落
+      for (let c = 0; out.length < n; c++) for (let i = 0; i < 6 && out.length < n; i++) out.push({ x: c * 29 + (i % 2) * 14 + (rng.next() - 0.5) * 13, y: (i - 2.5) * 22 + (rng.next() - 0.5) * 11 });
+      break;
+    }
+    default: { // 方圆：外方内空，主旗居中
+      const w = n < 40 ? 7 : 8;
+      for (let c = 0; out.length < n; c++) for (let i = 0; i < w && out.length < n; i++) { if (n >= 36 && c >= 2 && c <= 3 && i >= 3 && i <= w - 4) continue; out.push({ x: c * FX, y: (i - (w - 1) / 2) * (FY + 1) }); }
+    }
   }
-  // 归一：x 最大为 1
-  let mx = 0;
-  for (const p of out) mx = Math.max(mx, p.x);
-  if (mx > 0) for (const p of out) p.x /= mx;
+  return out;
+}
+
+/** 城头守军：前两列立于垛口之后，其余在城下待命 */
+export function wallSlots(n: number): Slot[] {
+  const out: Slot[] = [];
+  for (let i = 0; i < n; i++) { const c = Math.floor(i / 9); out.push({ x: c < 2 ? c * 11 : 34 + (c - 2) * FX, y: ((i % 9) - 4) * (FY + 0.5) }); }
   return out;
 }

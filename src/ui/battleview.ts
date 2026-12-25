@@ -1,10 +1,11 @@
-import { Battle, BattleResult, Ent, Fx, FIELD_H, FIELD_W, Group, HeroOrder, Order } from '../core/battle';
-import { battleAI } from '../core/battleAI';
+import { Battle, BattleLook, BattleResult, DYING_TIME, Ent, Fx, FIELD_H, FIELD_W, Group, HeroOrder, Order } from '../core/battle';
+import { battleAI, bothAI } from '../core/battleAI';
 import { FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
 import { SKILLS } from '../data/skills';
 import { FORMATIONS } from '../data/formations';
-import { sprite, HERO_DIMS, SOLDIER_DIMS, HeroLook, weaponForHero } from './sprites';
+import { sprite, HeroLook, Pose, weaponForHero } from './sprites';
+import { LIGHT_NAME, SCENERY_NAME, WEATHER_NAME, WallGeo, paintBackdrop, paintGate, paintLadder, paintWallBack, paintWallFront, paintWeather } from './battlebg';
 import { GENERALS } from '../data/generals';
 import { bar, clear, h } from './dom';
 import { portrait } from './portrait';
@@ -22,6 +23,7 @@ export interface BattleOpts {
 const ORDERS: Array<[Order, string, string]> = [['advance', '前进', 'Q'], ['hold', '待命', 'W'], ['fallback', '后退', 'E'], ['charge', '突击', 'R'], ['flee', '撤退', 'T']];
 const HORDERS: Array<[HeroOrder, string]> = [['follow', '随军'], ['duel', '寻敌将'], ['hold', '固守'], ['retreat', '撤出']];
 const STEP = 1 / 30;
+const ATK_ANIM = 0.34;
 
 export class BattleView {
   el: HTMLElement;
@@ -60,6 +62,15 @@ export class BattleView {
   bubbles: Array<{ gi: number; text: string; t: number; dur: number }> = [];
   lastSpeak = new Map<number, number>();
   lastFlash = 0;
+  dpr = 1;
+  shear = 0; // 攻城时整个战场斜置，城墙正面才看得见
+  wallBack: HTMLCanvasElement | null = null;
+  wallFront: HTMLCanvasElement | null = null;
+  private wasDying = new Set<Ent>();
+  private corpses = 0;
+  private slowT = 0;
+  private shown = 0;
+  private capped = false;
 
   constructor(root: HTMLElement, battle: Battle, opts: BattleOpts) {
     this.battle = battle;
@@ -93,11 +104,16 @@ export class BattleView {
       const unitCav = gp.gen.unit === 5 || gp.gen.unit === 6;
       const mounted = unitCav || ((arch === 'C' || arch === 'L' || arch === 'W' || arch === 'B') && gp.gen.id % 3 !== 0);
       const col = FACTIONS[this.battle.setup.sides[gp.side].faction]!.color;
-      l = { id: gp.gen.id, ch: gp.gen.name[0] ?? '将', weapon: weaponForHero(arch, gp.gen.id), mounted, cape: col };
+      l = { id: gp.gen.id, ch: gp.gen.name[0] ?? '将', weapon: weaponForHero(arch, gp.gen.id), mounted, cape: col, female: def?.female, scholar: arch === 'Z' || arch === 'M' };
       this.looks.set(gp.idx, l);
     }
     return l;
   }
+
+  look(): BattleLook { return this.battle.setup.look ?? { scenery: this.battle.setup.terrain, weather: 'clear', light: 'day' }; }
+  /** 战场坐标 → 屏幕坐标（近大远小；攻城时随纵深斜移） */
+  X(x: number, y: number): number { return this.fx0 + x * this.sc + (y - FIELD_H / 2) * this.shear * this.sc; }
+  Y(y: number): number { return this.fy0 + y * this.ys; }
 
   mySide(): 0 | 1 {
     return this.battle.setup.sides[0].player ? 0 : this.battle.setup.sides[1].player ? 1 : 0;
@@ -125,7 +141,7 @@ export class BattleView {
     };
     const top = h('div', { id: 'bhud-top' },
       h('h2', {}, b.setup.title),
-      h('span', { class: 'dim' }, b.setup.terrain === 'forest' ? '林地' : b.setup.terrain === 'hill' ? '山地' : b.setup.terrain === 'river' ? '水畔' : '平原'),
+      h('span', { class: 'dim' }, `${SCENERY_NAME[this.look().scenery]}·${LIGHT_NAME[this.look().light]}·${WEATHER_NAME[this.look().weather]}`),
       h('span', {}, '用时 ', this.hudTime),
       this.hudBars,
       this.fpsEl,
@@ -202,7 +218,7 @@ export class BattleView {
     if (!this.opts.allowAuto || this.battle.result) return;
     const b = this.battle;
     b.aiSide = [true, true];
-    b.runToEnd(0.1, (bb) => { battleAI(bb, 0); battleAI(bb, 1); });
+    b.runToEnd(0.1, (bb) => bothAI(bb));
   }
 
   onKey(e: KeyboardEvent): void {
@@ -224,75 +240,45 @@ export class BattleView {
   resize(): void {
     this.W = window.innerWidth;
     this.H = window.innerHeight - 56;
-    const dpr = 1;
-    this.canvas.width = this.W * dpr;
-    this.canvas.height = this.H * dpr;
+    const want = this.opts.quality === 'high' ? 2 : this.opts.quality === 'medium' ? 1.5 : 1;
+    this.dpr = this.capped ? 1 : Math.min(want, Math.max(1, window.devicePixelRatio || 1));
+    this.canvas.width = Math.round(this.W * this.dpr);
+    this.canvas.height = Math.round(this.H * this.dpr);
     this.canvas.style.width = this.W + 'px';
     this.canvas.style.height = this.H + 'px';
-    this.sc = Math.min(this.W / FIELD_W, (this.H * 0.6) / FIELD_H);
+    const siege = this.battle.setup.siege;
+    this.shear = siege ? (siege.defenderSide === 1 ? 0.92 : -0.92) : 0;
+    this.sc = Math.min(this.W / FIELD_W, (this.H * 0.66) / FIELD_H);
     this.fx0 = (this.W - FIELD_W * this.sc) / 2;
-    this.fy0 = this.H * 0.17;
-    this.ys = Math.max(0.5, Math.min(this.sc * 1.5, (this.H - this.fy0 - 182) / FIELD_H));
+    this.fy0 = this.H * (siege ? 0.33 : 0.27);
+    this.ys = Math.max(0.5, Math.min(this.sc * 1.25, (this.H - this.fy0 - 176) / FIELD_H));
     this.buildBg();
   }
 
   // ---------- 背景 ----------
-  buildBg(): void {
+  private layer(): [HTMLCanvasElement, CanvasRenderingContext2D] {
     const c = document.createElement('canvas');
-    c.width = this.W; c.height = this.H;
-    const g = c.getContext('2d')!;
-    const t = this.battle.setup.terrain;
-    const pal = { plain: ['#2a3c5e', '#d9a86a', '#58703a', '#3a4c28'], forest: ['#1f3a3a', '#a8b890', '#2e5a34', '#1e3a24'], hill: ['#3a3050', '#e0b078', '#6a6048', '#4a4232'], river: ['#25405e', '#b8d0e0', '#4a7048', '#2c4a3a'] }[t];
-    const sky = g.createLinearGradient(0, 0, 0, this.H * 0.45);
-    sky.addColorStop(0, pal[0]!); sky.addColorStop(1, pal[1]!);
-    g.fillStyle = sky; g.fillRect(0, 0, this.W, this.H);
-    // 日轮
-    g.fillStyle = 'rgba(255,240,200,0.5)'; g.beginPath(); g.arc(this.W * 0.78, this.H * 0.16, 38, 0, 7); g.fill();
-    // 远山
-    for (let layer = 0; layer < 3; layer++) {
-      g.fillStyle = ['#46506a', '#38425a', '#2c3548'][layer]!;
-      g.beginPath(); g.moveTo(0, this.H * 0.3);
-      for (let x = 0; x <= this.W; x += 20) {
-        const y = this.H * (0.27 - layer * 0.02) - (Math.sin(x * 0.007 + layer * 2) * 28 + Math.sin(x * 0.019 + layer) * 14) * (1 - layer * 0.2);
-        g.lineTo(x, y);
-      }
-      g.lineTo(this.W, this.H * 0.4); g.lineTo(0, this.H * 0.4); g.closePath(); g.fill();
+    c.width = this.canvas.width; c.height = this.canvas.height;
+    const g = c.getContext('2d')!; g.scale(this.dpr, this.dpr);
+    return [c, g];
+  }
+  wallGeo(): WallGeo {
+    const gate = this.battle.gate!; const side = this.battle.setup.siege!.defenderSide === 1 ? 1 : -1;
+    const h = 92 * this.sc;
+    return { P: (y, dx = 0, up = 0) => [this.X(gate.x + dx, y), this.Y(y) - up], h, walk: 26, side, y0: -34, y1: FIELD_H + 34, gateY: gate.y, k: this.sc, color: FACTIONS[this.battle.setup.sides[this.battle.setup.siege!.defenderSide].faction]!.color, snow: this.look().scenery === 'snow' ? 1 : 0 };
+  }
+  buildBg(): void {
+    const [c, g] = this.layer();
+    const gate = this.battle.gate; const siege = this.battle.setup.siege;
+    paintBackdrop(g, { W: this.W, H: this.H, horizon: this.fy0 - (this.look().scenery === 'river' ? 74 : 44), top: this.fy0 - 14, bottom: this.Y(FIELD_H), look: this.look(), seed: (this.battle.setup.seed % 9973) + 3, sc: this.sc },
+      siege && gate ? { side: siege.defenderSide === 1 ? 1 : -1, x: (py) => this.X(gate.x, (py - this.fy0) / this.ys) } : null);
+    this.bg = c; this.corpses = 0;
+    this.wallBack = this.wallFront = null;
+    if (siege && gate) {
+      const w = this.wallGeo();
+      const [b, gb] = this.layer(); paintWallBack(gb, w); this.wallBack = b;
+      const [fr, gf] = this.layer(); paintWallFront(gf, w); this.wallFront = fr;
     }
-    // 地面
-    const gr = g.createLinearGradient(0, this.H * 0.26, 0, this.H);
-    gr.addColorStop(0, pal[2]!); gr.addColorStop(1, pal[3]!);
-    g.fillStyle = gr; g.fillRect(0, this.fy0 - 18, this.W, this.H);
-    g.fillStyle = 'rgba(0,0,0,0.12)';
-    for (let i = 0; i < 9; i++) g.fillRect(0, this.fy0 + i * ((FIELD_H * this.ys) / 8), this.W, 1);
-    // 草丛/石块
-    let seed = 7;
-    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    for (let i = 0; i < 160; i++) {
-      const x = rnd() * this.W; const y = this.fy0 - 10 + rnd() * (this.H - this.fy0 + 10);
-      g.fillStyle = rnd() < 0.5 ? 'rgba(30,60,30,0.5)' : 'rgba(120,100,70,0.35)';
-      g.beginPath(); g.ellipse(x, y, 6 + rnd() * 8, 2 + rnd() * 2, 0, 0, 7); g.fill();
-    }
-    if (t === 'forest') {
-      for (let i = 0; i < 28; i++) { const x = rnd() * this.W; const y = this.fy0 - 14; g.fillStyle = '#1e3a24'; g.beginPath(); g.moveTo(x - 14, y + 16); g.lineTo(x, y - 30); g.lineTo(x + 14, y + 16); g.fill(); }
-    }
-    // 城市剪影（攻城）
-    const siege = this.battle.setup.siege;
-    if (siege && this.battle.gate) {
-      const gate = this.battle.gate;
-      const defRight = siege.defenderSide === 1;
-      const wx = this.fx0 + gate.x * this.sc;
-      const x0 = defRight ? wx : 0;
-      const x1 = defRight ? this.W : wx;
-      g.fillStyle = '#2d2a30';
-      for (let x = x0 + 10; x < x1 - 10; x += 34 + rnd() * 20) {
-        const hgt = 40 + rnd() * 60;
-        g.fillRect(x, this.fy0 - hgt, 30, hgt + 6);
-        g.fillStyle = '#4a2a2a';
-        g.beginPath(); g.moveTo(x - 4, this.fy0 - hgt); g.lineTo(x + 15, this.fy0 - hgt - 16); g.lineTo(x + 34, this.fy0 - hgt); g.fill();
-        g.fillStyle = '#2d2a30';
-      }
-    }
-    this.bg = c;
   }
 
   // ---------- 主循环 ----------
@@ -331,6 +317,9 @@ export class BattleView {
     this.updateHud();
     this.cost = this.cost * 0.9 + (performance.now() - tStart) * 0.1;
     (window as any).__battleCost = this.cost;
+    // 机器吃力时自动降回单倍像素，保证流畅
+    this.shown += dtReal;
+    if (!this.capped && this.dpr > 1 && this.shown > 2) { this.slowT = this.cost > 15 ? this.slowT + dtReal : 0; if (this.slowT > 2.5) { this.capped = true; this.resize(); } }
     this.raf = requestAnimationFrame((t) => this.loop(t));
   }
 
@@ -348,7 +337,7 @@ export class BattleView {
         const text = loreOf(g.gen.id).lines[q.kind];
         this.bubbles = this.bubbles.filter((b) => b.gi !== q.gi);
         this.bubbles.push({ gi: q.gi, text, t: 0, dur: q.kind === 'fall' ? 3.2 : 2.6 });
-        if (this.bubbles.length > 4) this.bubbles.shift();
+        if (this.bubbles.length > 2) this.bubbles.shift();
       }
       sp.length = 0;
     }
@@ -437,80 +426,40 @@ export class BattleView {
     const g = this.g;
     const b = this.battle;
     g.setTransform(1, 0, 0, 1, 0, 0);
+    this.layCorpses();
     if (this.bg) g.drawImage(this.bg, 0, 0);
-    const sc = this.sc;
-    const ys = this.ys;
-    const ox = this.fx0;
-    const oy = this.fy0;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const q = this.opts.quality;
-    // 城墙
-    if (b.gate) this.drawWall(g);
-    // 单位（按 y 排序）
     const list: Ent[] = [];
+    for (const e of b.dying) list.push(e);
     for (const e of b.alive[0]) list.push(e);
     for (const e of b.alive[1]) list.push(e);
     list.sort((p, r) => p.y - r.y);
-    const dyingCap = q === 'low' ? 20 : 120;
-    let di = 0;
     const my = this.mySide();
-    const U = sc * 0.82; // 精灵逻辑单位 → 屏幕像素（士兵）
-    const UH = sc * 1.0; // 武将更大，便于辨认
     const labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number }> = [];
-    for (const e of b.dying) {
-      if (di++ > dyingCap) break;
-      const gp = b.groups[e.gi]!;
-      const col = FACTIONS[b.setup.sides[gp.side].faction]!.color;
-      const dir = (e.side === 0 ? 1 : -1) as 1 | -1;
-      const look = e.isHero ? this.lookOf(gp) : null;
-      const sp = sprite(e.unit, col, { kind: 'idle', frame: 0 }, dir, false, look);
-      const dm = look ? HERO_DIMS : SOLDIER_DIMS;
-      const k = Math.min(1, e.deadT / 0.9);
-      const fall = Math.min(1, e.deadT / 0.28);
-      g.globalAlpha = Math.max(0, 1 - Math.max(0, k - 0.45) / 0.55);
-      const x = ox + e.x * sc;
-      const y = oy + e.y * ys;
-      g.save(); g.translate(x, y); g.rotate((e.side === 0 ? -1 : 1) * fall * 1.45); g.translate(0, fall * 2);
-      const uu = look ? UH : U;
-      g.drawImage(sp, -dm.W * uu / 2, -dm.FOOT * uu, dm.W * uu, dm.H * uu);
-      g.restore();
-    }
-    g.globalAlpha = 1;
-    const anim = performance.now() / 1000;
-    for (const e of list) {
-      const gp = b.groups[e.gi]!;
-      const col = FACTIONS[b.setup.sides[gp.side].faction]!.color;
-      const dir = (e.side === 0 ? 1 : -1) as 1 | -1;
-      const moving = Math.abs(e.x - e.px) + Math.abs(e.y - e.py) > 0.05;
-      let pose: { kind: 'walk' | 'attack' | 'idle'; frame: number };
-      if (e.atkAnim > 0) pose = { kind: 'attack', frame: Math.min(2, Math.floor((1 - e.atkAnim / 0.22) * 3)) };
-      else if (moving) pose = { kind: 'walk', frame: Math.floor((anim * (e.isHero ? 6 : 8) + e.anim) % 4) };
-      else pose = { kind: 'idle', frame: 0 };
-      const look = e.isHero ? this.lookOf(gp) : null;
-      const sp = sprite(e.unit, col, pose, dir, e.hit > 0 && q !== 'low', look);
-      const dm = look ? HERO_DIMS : SOLDIER_DIMS;
-      const ix = e.px + (e.x - e.px) * alpha;
-      const iy = e.py + (e.y - e.py) * alpha;
-      const x = ox + ix * sc;
-      const y = oy + iy * ys;
-      if (e.stun > 0) g.globalAlpha = 0.75;
-      const uu = look ? UH : U;
-      g.drawImage(sp, x - dm.W * uu / 2, y - dm.FOOT * uu, dm.W * uu, dm.H * uu);
-      if (e.stun > 0) { g.globalAlpha = 1; g.fillStyle = '#ffe28a'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillText('✦', x, y - dm.FOOT * uu * 0.8); }
-      if (e.isHero) {
-        const topY = y - (look!.mounted ? 84 : 76) * UH;
-        const bw = 46;
-        g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - bw / 2 - 1, y + 4, bw + 2, 6);
-        g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - bw / 2, y + 5, bw * Math.max(0, e.hp / e.maxHp), 4);
-        g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
-        labels.push({ x, y: Math.max(14, topY - 6), text: gp.gen.name, sel: gp.idx === this.selected, w: g.measureText(gp.gen.name).width + 8 });
-        if (gp.idx === this.selected) { g.strokeStyle = 'rgba(255,226,138,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y + 2, 22, 7, 0, 0, 7); g.stroke(); }
-      } else if (q === 'high' && e.hp < e.maxHp * 0.55) {
-        const hh = 34 * U;
-        g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x - 7, y - hh - 1, 14, 3);
-        g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - 6.5, y - hh - 0.5, 13 * Math.max(0, e.hp / e.maxHp), 2);
+    const gate = b.gate;
+    if (!gate) { for (const e of list) this.drawEnt(g, e, alpha, my, q, labels, 0); }
+    else {
+      // 由远及近：城内 → 马道与城头守军 → 墙面城楼 → 城外
+      const def = (1 - gate.attSide) as 0 | 1; const inward = def === 1 ? 1 : -1; const geo = this.wallGeo();
+      const inside: Ent[] = []; const top: Ent[] = []; const outside: Ent[] = [];
+      for (const e of list) {
+        const d = (e.x - gate.x) * inward;
+        if (e.side === def && d >= 0 && d < 30 && (UNITS[e.unit]!.ranged)) top.push(e); else if (d > 0) inside.push(e); else outside.push(e);
       }
-      if (e.dotT > 0 && q !== 'low') { g.fillStyle = 'rgba(120,255,80,0.8)'; g.fillRect(x - 1, y - 16 * U, 2, 2); }
+      for (const e of inside) this.drawEnt(g, e, alpha, my, q, labels, 0);
+      const blit = (c: HTMLCanvasElement | null) => { if (!c) return; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c, 0, 0); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); };
+      blit(this.wallBack);
+      for (const e of top) this.drawEnt(g, e, alpha, my, q, labels, geo.h);
+      blit(this.wallFront);
+      paintGate(g, geo, gate.hp / gate.maxHp, gate.broken, gate.flash);
+      // 攻城方抵近城下后架起云梯
+      if (!gate.broken) for (const [i, ly] of [40, 78, 118, 262, 300, 340].entries()) if (outside.some((e) => e.side === gate.attSide && !e.isHero && Math.abs(e.x - gate.x) < 70 && Math.abs(e.y - ly) < 26)) { void i; paintLadder(g, geo, ly); }
+      for (const e of outside) this.drawEnt(g, e, alpha, my, q, labels, 0);
+      this.drawGateBar(g, geo, gate.hp / gate.maxHp, gate.broken);
     }
+    const lk = this.look();
+    if (q !== 'low' && lk.weather !== 'clear' && lk.weather !== 'cloudy') paintWeather(g, this.W, this.Y(FIELD_H) + 40, lk, performance.now() / 1000, q === 'high' ? 1 : 0.6);
     // 武将名牌：按 y 排序后逐个避让，保证互不重叠
     labels.sort((p, r) => p.y - r.y);
     const placed: Array<{ x: number; y: number; w: number }> = [];
@@ -565,58 +514,72 @@ export class BattleView {
     }
   }
 
-  drawWall(g: CanvasRenderingContext2D): void {
-    const b = this.battle;
-    const gate = b.gate!;
-    const sc = this.sc;
-    const x = this.fx0 + gate.x * sc;
-    const top = this.fy0 - 34;
-    const bot = this.fy0 + FIELD_H * this.ys + 8;
-    const frac = gate.hp / gate.maxHp;
-    const w = 26;
-    const defRight = b.setup.siege!.defenderSide === 1;
-    // 墙体
-    g.fillStyle = '#6f695c';
-    g.fillRect(x - w / 2, top, w, bot - top);
-    g.fillStyle = '#8a8372';
-    g.fillRect(x - w / 2, top, 8, bot - top);
-    g.fillStyle = 'rgba(0,0,0,0.25)';
-    for (let y = top; y < bot; y += 18) g.fillRect(x - w / 2, y, w, 1);
-    for (let y = top; y < bot; y += 36) g.fillRect(x - 2, y, 1, 18);
-    // 垛口
-    g.fillStyle = '#857d6c';
-    for (let y = top; y < bot; y += 22) g.fillRect(defRight ? x + w / 2 - 6 : x - w / 2 - 2, y, 8, 12);
-    // 城楼
-    const gy = this.fy0 + gate.y * this.ys;
-    const gh = gate.half * this.ys * 2;
-    if (!gate.broken) {
-      g.fillStyle = gate.flash > 0 ? '#fff0d0' : '#5a3b20';
-      g.fillRect(x - w / 2 - 4, gy - gh / 2, w + 8, gh);
-      g.strokeStyle = '#1b1208'; g.lineWidth = 2; g.strokeRect(x - w / 2 - 4, gy - gh / 2, w + 8, gh);
-      g.fillStyle = '#8a8f98'; for (let i = 0; i < 4; i++) g.fillRect(x - w / 2 - 4, gy - gh / 2 + 8 + i * (gh / 4.4), w + 8, 4);
-      // 裂纹
-      g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 1.5;
-      const cracks = Math.floor((1 - frac) * 7);
-      for (let i = 0; i < cracks; i++) { g.beginPath(); g.moveTo(x - 10 + i * 3, gy - gh / 2 + (i * 17) % gh); g.lineTo(x + 8 - i * 2, gy - gh / 2 + ((i * 17) % gh) + 18); g.stroke(); }
-    } else {
-      g.fillStyle = '#2a241c'; g.fillRect(x - w / 2 - 4, gy - gh / 2, w + 8, gh);
-      g.fillStyle = '#7a7060'; for (let i = 0; i < 6; i++) g.fillRect(x - 12 + i * 4, gy + gh / 2 - 6 - (i % 3) * 3, 6, 6);
+  /** 倒下者留在战场上：画进背景层，不再逐帧重绘 */
+  private layCorpses(): void {
+    const now = new Set(this.battle.dying);
+    for (const e of this.wasDying) if (!now.has(e) && this.bg && this.corpses < 700 && !e.isSummon) {
+      this.corpses++;
+      const g = this.bg.getContext('2d')!; const gate = this.battle.gate;
+      if (gate && Math.abs(e.x - gate.x) < 30 && UNITS[e.unit]!.ranged && e.side !== gate.attSide) continue;
+      g.save(); g.globalAlpha = 0.82; g.fillStyle = 'rgba(52,22,16,0.22)'; const x = this.X(e.x, e.y); const y = this.Y(e.y);
+      g.beginPath(); g.ellipse(x, y + 1, 9 * this.sc, 2.6 * this.sc, 0, 0, 7); g.fill();
+      this.blitSprite(g, e, { kind: 'fall', frame: 2 }, x, y); g.restore();
     }
-    // 门血条
-    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - 32, top - 14, 64, 8);
-    g.fillStyle = frac > 0.4 ? '#d9b45b' : '#d1524a'; g.fillRect(x - 31, top - 13, 62 * frac, 6);
-    g.fillStyle = '#fff'; g.font = '12px "Microsoft YaHei","Noto Sans CJK SC",sans-serif'; g.textAlign = 'center';
-    g.fillText(gate.broken ? '城门已破' : `城门 ${Math.round(frac * 100)}%`, x, top - 20);
+    this.wasDying = now;
+  }
+  private blitSprite(g: CanvasRenderingContext2D, e: Ent, pose: Pose, x: number, y: number): number {
+    const gp = this.battle.groups[e.gi]!; const col = FACTIONS[this.battle.setup.sides[gp.side].faction]!.color; const look = e.isHero ? this.lookOf(gp) : null;
+    // 远近分三档，各按实际像素预渲染，贴图时一比一，不缩放
+    const lv = Math.max(0, Math.min(2, Math.floor((e.y / FIELD_H) * 3))); const u = this.sc * (look ? 0.86 : 0.88) * (0.9 + lv * 0.07);
+    const unit = e.unit === 7 && e.id % 9 !== 0 ? 9 : e.unit; // 一架器械配八名兵士
+    const s = sprite(unit, col, pose, e.face, look, unit === 7 ? (e.id / 9) % 3 | 0 : e.id % 3, Math.round(u * this.dpr * 100) / 100);
+    const m = g.getTransform(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(s.c, Math.round(x * this.dpr + s.x), Math.round(y * this.dpr + s.y)); g.setTransform(m);
+    return u;
+  }
+  private poseOf(e: Ent, moving: boolean): Pose {
+    if (e.dead) return { kind: 'fall', frame: e.deadT < DYING_TIME * 0.22 ? 0 : e.deadT < DYING_TIME * 0.48 ? 1 : 2 };
+    const gp = this.battle.groups[e.gi]!; const anim = this.battle.time;
+    if ((gp.order === 'flee' || gp.routed || (e.isHero && gp.heroOrder === 'retreat')) && moving) return { kind: 'flee', frame: Math.floor((anim * 11 + e.anim) % 6) };
+    if (e.atkAnim > 0) return { kind: 'attack', frame: Math.min(3, Math.floor((1 - e.atkAnim / ATK_ANIM) * 4)) };
+    if (e.hit > 0.06 && !e.isHero && (e.id + Math.floor(anim * 2)) % 2 === 0) return { kind: 'hit', frame: 0 };
+    if (moving) return { kind: 'walk', frame: Math.floor((anim * (e.isHero ? 8 : 9) + (e.fighting ? e.anim : (e.sx * 0.05))) % 6) };
+    return { kind: 'idle', frame: Math.floor(anim * 0.9 + e.id * 0.37) % 2 };
+  }
+  private drawEnt(g: CanvasRenderingContext2D, e: Ent, alpha: number, my: number, q: string, labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number }>, lift: number): void {
+    const gp = this.battle.groups[e.gi]!; const moving = Math.abs(e.x - e.px) + Math.abs(e.y - e.py) > 0.12;
+    const ix = e.px + (e.x - e.px) * alpha; const iy = e.py + (e.y - e.py) * alpha; const x = this.X(ix, iy); const y = this.Y(iy) - lift;
+    const cav = UNITS[e.unit]!.cavalry || (e.isHero && this.lookOf(gp).mounted);
+    if (moving && cav && q !== 'low' && !e.dead) { const k = (this.battle.time * 2.2 + e.id * 0.31) % 1; g.fillStyle = `rgba(196,180,146,${0.24 * (1 - k)})`; g.beginPath(); g.ellipse(x - e.face * (16 + k * 20) * this.sc, y - (2 + k * 7) * this.sc, (6 + k * 11) * this.sc, (3 + k * 5) * this.sc, 0, 0, 7); g.fill(); }
+    if (e.isHero && gp.idx === this.selected && !e.dead) { g.strokeStyle = 'rgba(255,226,138,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y + 1, 26 * this.sc, 8 * this.sc, 0, 0, 7); g.stroke(); }
+    if (e.stun > 0) g.globalAlpha = 0.78;
+    const u = this.blitSprite(g, e, this.poseOf(e, moving), x, y); g.globalAlpha = 1;
+    if (e.dead) return;
+    if (e.hit > 0.13 && q !== 'low' && (e.id * 7 + Math.floor(e.anim * 9)) % 3 === 0) { // 兵刃相击的火星
+      const hx = x + e.face * 6 * u; const hy = y - (cav ? 52 : 30) * u; g.strokeStyle = 'rgba(255,236,190,0.9)'; g.lineWidth = 1; g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * 1.6 + e.id; g.moveTo(hx + Math.cos(a) * 1.5, hy + Math.sin(a) * 1.5); g.lineTo(hx + Math.cos(a) * 5 * u, hy + Math.sin(a) * 5 * u); } g.stroke();
+    }
+    if (e.stun > 0) { g.fillStyle = '#ffe28a'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillText('✦', x, y - (cav ? 74 : 54) * u); }
+    if (e.isHero) {
+      const topY = y - (this.lookOf(gp).mounted ? 140 : 107) * u; const bw = 46;
+      g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - bw / 2 - 1, y + 5, bw + 2, 6); g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - bw / 2, y + 6, bw * Math.max(0, e.hp / e.maxHp), 4);
+      g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif'; labels.push({ x, y: Math.max(14, topY - 6), text: gp.gen.name, sel: gp.idx === this.selected, w: g.measureText(gp.gen.name).width + 8 });
+    }
+    if (e.dotT > 0 && q !== 'low') { g.fillStyle = 'rgba(150,220,90,0.8)'; g.fillRect(x - 1, y - 24 * u, 2, 2); }
+  }
+  private drawGateBar(g: CanvasRenderingContext2D, w: WallGeo, frac: number, broken: boolean): void {
+    const [x, y] = w.P(w.gateY, -w.side * 4, -10);
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - 38, y, 76, 8); g.fillStyle = frac > 0.4 ? '#d9b45b' : '#d1524a'; g.fillRect(x - 37, y + 1, 74 * frac, 6);
+    g.font = '12px "Microsoft YaHei","Noto Sans CJK SC",sans-serif'; g.textAlign = 'center'; const s = broken ? '城门已破' : `城门 ${Math.round(frac * 100)}%`; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.strokeText(s, x, y + 21); g.fillStyle = '#fff'; g.fillText(s, x, y + 21);
   }
 
   drawFx(g: CanvasRenderingContext2D, f: Fx, q: string): void {
     const sc = this.sc;
-    const X = (v: number) => this.fx0 + v * sc;
-    const Y = (v: number) => this.fy0 + v * this.ys;
+    const lift = this.battle.gate && f.kind === 'arrow' && Math.abs(f.x - this.battle.gate.x) < 28 ? this.wallGeo().h : 0; // 城头放箭
+    const X = (v: number, w = f.y) => this.X(v, w);
+    const Y = (v: number) => this.Y(v);
     const k = f.t / f.dur;
     const a = Math.max(0, 1 - k);
-    const x = X(f.x); const y = Y(f.y);
-    const x2 = X(f.x2); const y2 = Y(f.y2);
+    const x = X(f.x); const y = Y(f.y) - lift - (f.kind === 'arrow' ? 22 * sc : 0);
+    const x2 = X(f.x2, f.y2); const y2 = Y(f.y2) - (f.kind === 'arrow' ? 18 * sc : 0);
     const r = f.r * sc;
     const rnd = (n: number) => { const s = Math.sin(f.seed * 9999 + n * 12.9898) * 43758.5453; return s - Math.floor(s); };
     g.save();
@@ -631,7 +594,7 @@ export class BattleView {
     const ang = f.dir;
     const cheap = q === 'low';
     switch (f.kind) {
-      case 'arrow': g.strokeStyle = f.color; g.lineWidth = 1.5; g.beginPath(); { const t = Math.min(1, k * 1.3); const px = x + (x2 - x) * t; const py = y + (y2 - y) * t - Math.sin(t * Math.PI) * 14; g.moveTo(px, py); g.lineTo(px - (x2 - x) * 0.05, py - (y2 - y) * 0.05 + 2); } g.stroke(); break;
+      case 'arrow': { g.globalAlpha = 1; const arc = 10 + Math.hypot(x2 - x, y2 - y) * 0.12; const at = (t: number): [number, number] => [x + (x2 - x) * t, y + (y2 - y) * t - Math.sin(t * Math.PI) * arc]; const t = Math.min(1, k * 1.15); const p = at(t); const p0 = at(Math.max(0, t - 0.09)); const L = 11 * sc / (Math.hypot(p[0] - p0[0], p[1] - p0[1]) || 1); g.strokeStyle = '#2b241a'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(...p); g.lineTo(p[0] - (p[0] - p0[0]) * L, p[1] - (p[1] - p0[1]) * L); g.stroke(); g.strokeStyle = '#d9d0b8'; g.lineWidth = 0.7; g.stroke(); break; }
       case 'fireball': { const t = Math.min(1, k * 1.2); const px = x + (x2 - x) * t; const py = y + (y2 - y) * t - Math.sin(t * Math.PI) * 24; g.beginPath(); g.arc(px, py, 4, 0, 7); g.fill(); break; }
       case 'burst': ring(x, y, r * (0.3 + k), 2); glow(x, y, r, 0.6); break;
       case 'banner': g.fillStyle = f.color; for (let i = 0; i < 5; i++) { g.fillRect(x - 30 + i * 14, y - 70 - k * 30 - i * 4, 8, 3); } break;

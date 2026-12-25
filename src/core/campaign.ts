@@ -7,7 +7,8 @@ import {
 import { CITIES, NEIGHBORS, roadLength, shortestPath } from '../data/map';
 import { FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
-import { Battle, BattleResult, BattleSetup, BGeneral } from './battle';
+import { Battle, BattleLook, BattleResult, BattleSetup, BGeneral, Terrain } from './battle';
+import { hash32 } from './rng';
 import { autoBattle } from './battleAI';
 import { gainExp } from './generals';
 import { bondBonus, traitMods } from './lore';
@@ -274,6 +275,18 @@ function topUpDefenders(s: GameState, c: CityState, defs: GeneralState[]): void 
   }
 }
 
+/** 战场景致：由地形、所在地区与月份决定，天气与时辰取自战斗种子（不影响数值） */
+export function battleLook(seed: number, terrain: Terrain, region: string, month: number): BattleLook {
+  const winter = month >= 11 || month <= 2;
+  const north = region === '霜川' || region === '曜川';
+  const scenery: BattleLook['scenery'] = north && (winter || (region === '霜川' && (month === 3 || month === 10))) ? 'snow' : terrain;
+  const a = hash32('w' + seed) % 100;
+  const weather: BattleLook['weather'] = scenery === 'snow' ? (a < 45 ? 'snow' : a < 70 ? 'cloudy' : a < 85 ? 'wind' : 'clear')
+    : a < 38 ? 'clear' : a < 60 ? 'cloudy' : a < 76 ? (winter ? 'fog' : 'rain') : a < 88 ? 'fog' : 'wind';
+  const b = hash32('l' + seed) % 100;
+  return { scenery, weather, light: b < 22 ? 'dawn' : b < 74 ? 'day' : 'dusk' };
+}
+
 export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   const rng = rngOf(s);
   const seed = rng.int(1, 2 ** 30);
@@ -285,6 +298,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   let gensB: GeneralState[];
   const kind: 'field' | 'siege' = pb.kind;
   let terrain = CITIES[A.path[Math.min(A.seg, A.path.length - 1)]!]!.terrain;
+  let place = A.path[Math.min(A.seg, A.path.length - 1)]!;
   let title = '';
   let militiaTroops = 0;
   let cityName = '';
@@ -298,6 +312,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
     let nd = Infinity;
     for (const c of CITIES) { const d = Math.hypot(c.x - pa.x, c.y - pa.y); if (d < nd) { nd = d; nearest = c.id; } }
     terrain = CITIES[nearest]!.terrain;
+    place = nearest;
     title = `野战：${FACTIONS[facA]!.name} 对 ${FACTIONS[facB]!.name}`;
   } else {
     const c = s.cities[pb.cityId!]!;
@@ -306,6 +321,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
     topUpDefenders(s, c, gensB);
     militiaTroops = gensB.length === 0 ? Math.min(c.reserve, 2500) : 0;
     terrain = CITIES[c.id]!.terrain;
+    place = c.id;
     cityName = cityDef(c.id).name;
     wall = c.wall;
     title = `攻城：${FACTIONS[facA]!.name} 攻 ${cityName}`;
@@ -323,7 +339,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   if (militiaTroops > 0) bgB.push({ id: -1, name: '守城民兵', wu: 50, zhi: 40, lv: 1, maxHp: 90, maxMp: 0, unit: 0, troops: militiaTroops, formation: 0, skills: [], spdBonus: 0 });
   const sideB = { faction: facB, generals: bgB, player: facB === s.player };
   const sides: [typeof sideA, typeof sideB] = swap ? [sideB, sideA] : [sideA, sideB];
-  const setup: BattleSetup = { seed, kind, terrain, sides, title };
+  const setup: BattleSetup = { seed, kind, terrain, sides, title, look: battleLook(seed, terrain, CITIES[place]!.region, s.month) };
   if (kind === 'siege') setup.siege = { defenderSide: swap ? 0 : 1, wall, cityName };
   return setup;
 }

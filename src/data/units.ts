@@ -23,7 +23,7 @@ export interface UnitDef {
 }
 
 export const UNITS: UnitDef[] = [
-  { id: 0, name: '戍卫枪兵', desc: '长枪列阵，专克骑兵冲锋。', hp: 100, atk: 11, def: 12, spd: 50, range: 22, cd: 1.0, splash: 0, pierce: 0, siege: 0.6, cost: 60, counters: [5, 6], req: { barracks: 1 }, ranged: false, cavalry: false, glyph: '枪' },
+  { id: 0, name: '戍卫枪兵', desc: '长枪列阵，前后两排可同时刺击，专克骑兵冲锋。', hp: 100, atk: 11, def: 12, spd: 50, range: 31, cd: 1.0, splash: 0, pierce: 0, siege: 0.6, cost: 60, counters: [5, 6], req: { barracks: 1 }, ranged: false, cavalry: false, glyph: '枪' },
   { id: 1, name: '磐盾卫', desc: '重盾抵御箭矢与法术，推进缓慢。', hp: 130, atk: 8, def: 22, spd: 42, range: 16, cd: 1.0, splash: 0, pierce: 0, siege: 0.5, cost: 80, counters: [3, 4], req: { barracks: 1 }, ranged: false, cavalry: false, glyph: '盾' },
   { id: 2, name: '裂甲斧卒', desc: '巨斧劈甲，克制盾兵与枪阵。', hp: 100, atk: 15, def: 9, spd: 46, range: 16, cd: 1.1, splash: 0, pierce: 0.25, siege: 0.9, cost: 80, counters: [1, 0], req: { barracks: 2 }, ranged: false, cavalry: false, glyph: '斧' },
   { id: 3, name: '游猎弓手', desc: '远程轻射，压制斧卒与术士。', hp: 70, atk: 10, def: 5, spd: 48, range: 170, cd: 1.4, splash: 0, pierce: 0, siege: 0.3, cost: 70, counters: [2, 8], req: { barracks: 1 }, ranged: true, cavalry: false, glyph: '弓' },

@@ -58,6 +58,7 @@ export function battleAI(b: Battle, side: 0 | 1, p: Personality = DEFAULT_P): vo
       // 技能
       for (let i = 0; i < g.gen.skills.length; i++) {
         if (g.cds[i]! > 0) continue;
+        if (!b.rng.chance(0.55)) continue; // 出手时机略有先后，避免固定次序让某一方总是先手或后手
         const sk = SKILLS[g.gen.skills[i]!]!;
         if (g.mp < sk.cost) continue;
         if (sk.cost > g.mp * 0.9 && g.mp < g.maxMp * 0.8 && sk.cost > 50) continue; // 大招留到蓄满
@@ -67,10 +68,12 @@ export function battleAI(b: Battle, side: 0 | 1, p: Personality = DEFAULT_P): vo
   }
 }
 
+/** 双方各决策一次，先后随机 */
+export function bothAI(b: Battle, p0?: Personality, p1?: Personality): void {
+  if (b.rng.chance(0.5)) { battleAI(b, 0, p0); battleAI(b, 1, p1); } else { battleAI(b, 1, p1); battleAI(b, 0, p0); }
+}
+
 /** 完整自动战斗：双方都由 AI 控制 */
 export function autoBattle(b: Battle, p0?: Personality, p1?: Personality, dt = 0.1): ReturnType<Battle['runToEnd']> {
-  return b.runToEnd(dt, (bb) => {
-    battleAI(bb, 0, p0);
-    battleAI(bb, 1, p1);
-  });
+  return b.runToEnd(dt, (bb) => bothAI(bb, p0, p1));
 }
