@@ -19,12 +19,9 @@ export function traitMods(id: number): TraitMods {
   };
 }
 
-/** a 对 b 的关系（任一方的设定都算）；无则 null */
+/** a 对 b 的关系；无则 null（关系网双向一致，查一方即可） */
 export function relation(a: number, b: number): Relation | null {
-  const x = loreOf(a).relations.find((r) => r.with === b);
-  if (x) return x;
-  const y = loreOf(b).relations.find((r) => r.with === a);
-  return y ? { with: a, kind: y.kind, note: y.note } : null;
+  return loreOf(a).relations.find((r) => r.with === b) ?? null;
 }
 export const isBond = (k: RelKind | undefined) => k === 'kin' || k === 'mentor' || k === 'comrade';
 

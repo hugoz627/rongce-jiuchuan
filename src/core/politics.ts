@@ -3,7 +3,7 @@ import { Ending, GameState, GeneralState } from './types';
 import { addLog, absMonth, ownerCities, factionGenerals, rngOf, saveRng, cityDistance } from './world';
 import { FACTIONS } from '../data/factions';
 import { NEIGHBORS } from '../data/map';
-import { hasHandwritten, loreOf } from '../data/lore';
+import { loreOf } from '../data/lore';
 
 export function handleGeneralDeath(s: GameState, g: GeneralState, reason: string): void {
   const f = g.faction;
@@ -21,7 +21,7 @@ export function handleGeneralDeath(s: GameState, g: GeneralState, reason: string
     }
   }
   s.cities.forEach((c) => { if (c.governor === g.id) c.governor = -1; });
-  addLog(s, `${g.name}${reason}。${hasHandwritten(g.id) ? `「${loreOf(g.id).lines.fall}」` : ''}`, 'bad', f);
+  addLog(s, `${g.name}${reason}。「${loreOf(g.id).lines.fall}」`, 'bad', f);
   if (f >= 0) ensureRuler(s, f);
 }
 
@@ -73,7 +73,7 @@ export function captureGeneral(s: GameState, g: GeneralState, captor: number, at
       s.itemLoc[it] = { t: 's', id: captor };
     }
   }
-  addLog(s, `${g.name}被${FACTIONS[captor]!.name}俘获。${hasHandwritten(g.id) ? `「${loreOf(g.id).lines.captured}」` : ''}`, 'war', captor, atCity);
+  addLog(s, `${g.name}被${FACTIONS[captor]!.name}俘获。「${loreOf(g.id).lines.captured}」`, 'war', captor, atCity);
   if (old >= 0) ensureRuler(s, old);
 }
 

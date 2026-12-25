@@ -69,7 +69,7 @@ const OVERRIDE: Record<number, Partial<Pick<GeneralDef, 'age' | 'home' | 'lv' | 
   // 各势力主线班底：籍贯与年龄须与剧情相符（见 docs/story-bible.md）
   17: { home: 2 }, 45: { home: 0 }, 100: { home: 1 }, 75: { home: 0 }, 115: { home: 2 }, 18: { age: 44, home: 1 },
   24: { age: 62, home: 34 }, 80: { home: 35 }, 103: { home: 35 }, 27: { home: 34 }, 59: { home: 36 },
-  57: { home: 11 }, 67: { home: 11 }, 116: { home: 4 }, 113: { home: 5 }, 68: { home: 3 },
+  57: { home: 11 }, 67: { home: 11 }, 116: { home: 4 }, 113: { home: 5 }, 68: { home: 3 }, 109: { age: 57 },
   50: { age: 58, home: 20 }, 31: { home: 20 }, 20: { home: 21 }, 90: { home: 13 }, 111: { home: 20 },
   97: { home: 22 }, 121: { home: 7 }, 63: { home: 14 }, 112: { home: 15 }, 123: { home: 15 },
   54: { age: 61, home: 29 }, 65: { home: 29 }, 106: { home: 30 }, 46: { home: 29 }, 126: { home: 30 },
