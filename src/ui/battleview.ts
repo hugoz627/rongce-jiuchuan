@@ -45,6 +45,7 @@ export class BattleView {
   done = false;
   frames: number[] = [];
   fps = 0;
+  cost = 0;
   cards = new Map<number, { root: HTMLElement; troops: HTMLElement; hp: HTMLElement; mp: HTMLElement; skills: HTMLButtonElement[]; ord: HTMLButtonElement[]; hord: HTMLButtonElement[]; order?: Order }>();
   hudTime!: HTMLElement;
   hudBars!: HTMLElement;
@@ -277,6 +278,7 @@ export class BattleView {
 
   // ---------- 主循环 ----------
   loop(now: number): void {
+    const tStart = performance.now();
     const dtReal = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.frames.push(now);
@@ -308,6 +310,8 @@ export class BattleView {
     }
     this.draw(this.paused ? 1 : this.acc / STEP);
     this.updateHud();
+    this.cost = this.cost * 0.9 + (performance.now() - tStart) * 0.1;
+    (window as any).__battleCost = this.cost;
     this.raf = requestAnimationFrame((t) => this.loop(t));
   }
 

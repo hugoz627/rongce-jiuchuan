@@ -6,7 +6,7 @@ import {
   freeGeneralsIn, cityDef, factionGenerals,
 } from './world';
 import {
-  cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
+  cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
 } from './economy';
 import { dispatchArmy, armyTroops } from './campaign';
 import { FACTIONS } from '../data/factions';
@@ -141,6 +141,8 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
     const who = byStat('zhi')[0];
     if (who && c.gold > 300) cmdSearch(s, c.id, who.id);
   }
+  // 缺钱且民心尚可时征税
+  if (c.gold < 500 && c.loyalty > 60) { const who = byStat('zhi')[0]; if (who) cmdTax(s, c.id, who.id); }
   // 开发
   const cap = cityDef(c.id).size === 'L' ? 1000 : cityDef(c.id).size === 'M' ? 650 : 400;
   for (const g of byStat('zhi')) {

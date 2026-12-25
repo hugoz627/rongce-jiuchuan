@@ -54,6 +54,22 @@ export function cmdDevelop(s: GameState, cityId: number, genId: number, kind: 'f
   return good(`${g.name}主持${nm}，提升 ${gain}。`);
 }
 
+/** 征税：立刻征收一笔钱，代价是民忠下降 */
+export function cmdTax(s: GameState, cityId: number, genId: number): CmdResult {
+  const a = actor(s, cityId, genId);
+  if (typeof a === 'string') return fail(a);
+  const { city, g } = a;
+  if (city.loyalty < 35) return fail('民心不稳，不宜再征税');
+  const rng = rngOf(s);
+  const gain = Math.round((city.commerce * 0.9 + city.pop / 150) * (0.7 + effZhi(s, g) / 200) * rng.range(0.9, 1.1));
+  city.gold += gain;
+  city.loyalty = Math.max(10, city.loyalty - 6);
+  g.acted = true;
+  gainExp(s, g, 8);
+  saveRng(s, rng);
+  return good(`${g.name}征收赋税 ${gain} 金，民忠下降。`);
+}
+
 export function cmdRecruit(s: GameState, cityId: number, genId: number): CmdResult {
   const a = actor(s, cityId, genId);
   if (typeof a === 'string') return fail(a);

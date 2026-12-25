@@ -97,6 +97,7 @@ export class App implements AppApi {
 
   loadState(s: GameState): void {
     this.state = s;
+    for (const a of s.armies) a.engaged = false; // 读档后重新判定遭遇，避免遗留的战斗锁定
     this.ended = !!s.ending;
     this.battleQueue = [];
     this.handling = false;

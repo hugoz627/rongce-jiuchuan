@@ -7,7 +7,7 @@ import {
   captivesIn, cityCap, cityDef, effMaxHp, effMaxMp, effWu, effZhi, expNeed, freeGeneralsIn, generalsInCity, itemBonus, troopCap, unitAvailable,
 } from '../core/world';
 import {
-  cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce, CmdResult,
+  cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce, CmdResult,
   cityHarvest, cityIncome, cityUpkeep, COST,
 } from '../core/economy';
 import { dispatchArmy, planPath, armySpeed } from '../core/campaign';
@@ -125,6 +125,7 @@ const COMMANDS: Array<[string, string, string]> = [
   ['farm', '开发农业', `耗金 ${COST.develop}，提升农业（影响收获与人口上限）`],
   ['commerce', '开发商业', `耗金 ${COST.develop}，提升商业（影响月收入）`],
   ['wall', '修筑城防', `耗金 ${COST.wall}，提升城防（守城时城门更坚固、箭塔更多）`],
+  ['tax', '征税', '立刻征收一笔钱，代价是民忠下降（民忠低于35不可用）'],
   ['recruit', '征兵', '耗金与粮，消耗人口，增加预备兵'],
   ['search', '搜索人才', `耗金 ${COST.search}，可能发现在野武将、宝物或钱财`],
   ['train', '练兵', '耗粮 100，武将获得大量经验'],
@@ -137,6 +138,7 @@ function domestic(app: AppApi, city: CityState, cmd: string, setCmd: (c: string)
     let r: CmdResult;
     if (cmd === 'farm' || cmd === 'commerce' || cmd === 'wall') r = cmdDevelop(s, city.id, g.id, cmd);
     else if (cmd === 'recruit') r = cmdRecruit(s, city.id, g.id);
+    else if (cmd === 'tax') r = cmdTax(s, city.id, g.id);
     else if (cmd === 'search') r = cmdSearch(s, city.id, g.id);
     else r = cmdTrain(s, city.id, g.id);
     msg.textContent = r.msg;
