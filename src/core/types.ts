@@ -1,0 +1,140 @@
+/** 游戏状态类型：全部为可 JSON 序列化的纯数据。 */
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export type GeneralStatus = 'active' | 'captive' | 'free' | 'dead' | 'hidden';
+
+export interface Facilities {
+  barracks: number; // 兵营 1-3
+  stable: number; // 马厩 0-3
+  forge: number; // 工坊 0-3
+  academy: number; // 书院 0-3
+}
+
+export interface CityState {
+  id: number;
+  owner: number;
+  farm: number;
+  commerce: number;
+  wall: number;
+  loyalty: number; // 民忠
+  pop: number;
+  gold: number;
+  food: number;
+  reserve: number; // 预备兵（未编入武将）
+  fac: Facilities;
+  governor: number; // 太守，-1 无
+  building: { kind: keyof Facilities; months: number } | null;
+  lastAttackedDay: number;
+}
+
+export interface GeneralState {
+  id: number;
+  name: string;
+  faction: number; // -1 在野
+  loc: number; // 所在城池；行军中为 -1
+  armyId: number; // 所在部队，-1 无
+  status: GeneralStatus;
+  captor: number; // 被俘时的俘获势力
+  lv: number;
+  exp: number;
+  wu: number;
+  zhi: number;
+  maxHp: number;
+  maxMp: number;
+  loyalty: number;
+  wuF: number; // 成长累计小数
+  zhiF: number;
+  grow: [number, number];
+  items: [number, number, number]; // 武器 坐骑 宝物，-1 无
+  skills: number[];
+  unit: number;
+  troops: number;
+  formation: number;
+  acted: boolean;
+  age: number;
+  kills: number;
+  searchedIn: number; // 在野武将位于哪座城（用于搜索）
+}
+
+export interface FactionState {
+  id: number;
+  alive: boolean;
+  ruler: number;
+  isPlayer: boolean;
+  truce: Record<number, number>; // 对某势力停战到绝对月份
+  stash: number[]; // 持有的未装备宝物
+  hostility: Record<number, number>;
+  lastRulerDeath?: number;
+  grudge: number;
+}
+
+export type ArmyKind = 'attack' | 'move' | 'transport';
+
+export interface ArmyState {
+  id: number;
+  faction: number;
+  generals: number[];
+  path: number[];
+  seg: number; // 当前所在边起点索引
+  t: number; // 0..1 边上的进度
+  kind: ArmyKind;
+  cargo: { gold: number; food: number; reserve: number };
+  origin: number;
+  engaged: boolean; // 已被战斗锁定
+}
+
+export type LogKind = 'info' | 'war' | 'event' | 'econ' | 'good' | 'bad';
+export interface LogEntry {
+  y: number;
+  m: number;
+  text: string;
+  kind: LogKind;
+  faction?: number;
+  city?: number;
+}
+
+export type EndingKind = 'victory' | 'defeat' | 'timeup' | 'unified-by-other';
+export interface Ending {
+  kind: EndingKind;
+  winner: number;
+  year: number;
+  month: number;
+  text: string;
+}
+
+export interface PendingChoice {
+  eventId: string;
+  title: string;
+  text: string;
+  options: Array<{ label: string; id: string }>;
+  ctx: Record<string, number>;
+}
+
+export interface GameState {
+  version: number;
+  scenarioId: number;
+  seed: number;
+  rngState: number;
+  difficulty: Difficulty;
+  player: number;
+  year: number;
+  month: number;
+  day: number; // 当月第几天 1..30
+  absDay: number;
+  cities: CityState[];
+  generals: GeneralState[];
+  factions: FactionState[];
+  armies: ArmyState[];
+  nextArmyId: number;
+  itemLoc: Array<{ t: 'g' | 's' | 'c' | 'x'; id: number }>;
+  log: LogEntry[];
+  firedEvents: string[];
+  flags: Record<string, number>;
+  pendingChoices: PendingChoice[];
+  ending: Ending | null;
+  stats: { battles: number; captures: number; monthsPlayed: number };
+  startYear: number;
+  yearLimit: number;
+}
+
+export const DAYS_PER_MONTH = 30;
+export const SAVE_VERSION = 1;
