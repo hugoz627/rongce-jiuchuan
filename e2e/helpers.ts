@@ -38,7 +38,7 @@ export async function stageBattle(page: Page, kind: 'siege' | 'field' = 'siege',
     const s = R.app.state;
     const my = s.player;
     const gens = s.generals.filter((g: any) => g.status === 'active' && g.faction === my);
-    if (boost) for (const g of gens) g.troops = Math.min(1400, 450 + g.lv * 90);
+    if (boost) for (const g of gens) g.troops = Math.min(1800, 750 + g.lv * 100);
     let target = -1;
     let home = R.app.homeCity();
     const homes = [home, ...s.cities.filter((c: any) => c.owner === my && R.core.generalsInCity(s, c.id, my).length >= 2).map((c: any) => c.id)];
@@ -54,7 +54,7 @@ export async function stageBattle(page: Page, kind: 'siege' | 'field' = 'siege',
       for (const g of pool) { g.loc = target; g.troops = Math.max(g.troops, 600); }
     }
     const egs = R.core.generalsInCity(s, target, eo);
-    for (const g of egs) g.troops = boost ? Math.min(1400, 500 + g.lv * 80) : g.troops;
+    for (const g of egs) g.troops = boost ? Math.min(1800, 800 + g.lv * 90) : g.troops;
     s.cities[home].food = Math.max(s.cities[home].food, 20000);
     const mine = R.core.generalsInCity(s, home, my).slice(0, 5).map((g: any) => g.id);
     const r = R.campaign.dispatchArmy(s, home, mine, target);

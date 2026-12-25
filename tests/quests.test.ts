@@ -233,9 +233,10 @@ describe('个人任务', () => {
 });
 
 describe('军情任务（按局势生成）', () => {
+  const dstory = () => { const s = story(1); s.absDay = 100; return s; };
   const kinds = (s: GameState) => new Set(s.quests.filter((q) => q.layer === 'dispatch').map((q) => q.def));
   it('援救：敌军逼近我方城池时发布；守住则成功', () => {
-    const s = story(1);
+    const s = dstory();
     const border = ownerCities(s, 2).find((c) => NEIGHBORS[c.id]!.some((n) => s.cities[n]!.owner !== 2))!;
     const from = s.cities[NEIGHBORS[border.id]!.find((n) => s.cities[n]!.owner !== 2)!]!;
     for (const g of generalsInCity(s, from.id, from.owner)) g.troops = 1500;
@@ -254,7 +255,7 @@ describe('军情任务（按局势生成）', () => {
     expect(questTargets(s).cities.length >= 0).toBe(true);
   });
   it('断粮：截击运粮队，送达则失败', () => {
-    const s = story(1);
+    const s = dstory();
     const enemy = s.cities.find((c) => c.owner === 0 && generalsInCity(s, c.id, 0).length > 0)!;
     const dest = s.cities.find((c) => c.owner === 0 && c.id !== enemy.id && NEIGHBORS[enemy.id]!.includes(c.id)) ?? s.cities.find((c) => c.owner === 0 && c.id !== enemy.id)!;
     enemy.food = 30000;
@@ -267,7 +268,7 @@ describe('军情任务（按局势生成）', () => {
     days(s, 1);
     expect(q.status).toBe('done');
     // 送达则失败
-    const t = story(1);
+    const t = dstory();
     const e2 = t.cities.find((c) => c.owner === 0 && generalsInCity(t, c.id, 0).length > 0)!;
     const d2 = t.cities.find((c) => c.owner === 0 && c.id !== e2.id)!;
     e2.food = 30000;
@@ -280,7 +281,7 @@ describe('军情任务（按局势生成）', () => {
     expect(q2.status).toBe('failed');
   });
   it('限期守城 / 运粮 / 招揽 / 夺回 / 备战 都能在对应局势下生成并正确结算', () => {
-    const s = story(1);
+    const s = dstory();
     const mine = ownerCities(s, 2);
     // 运粮：某城缺粮且驻军足，另一城富粮
     const poor = mine.find((c) => generalsInCity(s, c.id, 2).length)!;
@@ -304,7 +305,7 @@ describe('军情任务（按局势生成）', () => {
     if (rt) { s.cities[rt.params.city!]!.owner = 2; tickQuests(s); expect(rt.status).toBe('done'); }
   });
   it('逾期失败有后果（民忠下降），且同一目标不会立刻重复发布', () => {
-    const s = story(1);
+    const s = dstory();
     const poor = ownerCities(s, 2).find((c) => generalsInCity(s, c.id, 2).length)!;
     poor.food = 300; for (const g of generalsInCity(s, poor.id, 2)) g.troops = 900;
     const rich = ownerCities(s, 2).find((c) => c.id !== poor.id)!; rich.food = 20000;

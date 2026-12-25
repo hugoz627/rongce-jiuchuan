@@ -19,13 +19,13 @@ Node 20.11 兼容：依赖已固定在 vite5 / vitest2 / playwright1.57 / eslint
 
 ## 目录结构
 ```
-src/core/   纯逻辑，禁止引用 DOM：rng, types, world, economy, generals, politics, campaign, battle, battleAI, ai, events, save, game
-src/data/   内容数据：units, formations, skills, items, generals, map, factions, scenarios, events
-src/ui/     DOM + Canvas：app, screens, panels, mapview, terrain, battleview, sprites, portrait, audio, help, settings, dom
+src/core/   纯逻辑，禁止引用 DOM：rng, types, world, economy, generals, politics, campaign, battle, battleAI, ai, events, lore, quests, save, game
+src/data/   内容数据：units, formations, skills, items, generals, map, factions, scenarios, events, lore（人物设定）, portraits（立绘设计）, quests（任务与剧情）
+src/ui/     DOM + Canvas：app, screens, panels, story（对话与任务界面）, mapview, terrain, battleview, sprites, portrait, portrait-render, audio, help, settings, dom
 tests/      Vitest（含 sim.test.ts 无界面模拟）
 e2e/        Playwright 端到端（window.__rongce 是测试/夹具入口）
-scripts/    sim.ts（全 AI 模拟）、shots*.ts（截图脚本）、diag*.ts（平衡诊断）
-docs/       design.md（设计文档）、report.md（验收报告）、shots/（截图）
+scripts/    sim.ts（全 AI 模拟）、story.ts（任务线托管演示）、portraits.ts / sprites.ts（立绘与精灵实验室，输出合集图）、shots-*.ts（截图）、diag*.ts（平衡诊断）
+docs/       design.md（设计文档）、art.md（美术规范）、report.md（验收报告）、shots/rework1（截图）
 ```
 
 ## 约定
@@ -34,6 +34,11 @@ docs/       design.md（设计文档）、report.md（验收报告）、shots/�
 - 内容（武将、城池、技能、宝物、事件、兵种、阵形）只放在 `src/data`，逻辑放在 `src/core`。
 - UI 只通过 `AppApi` 与 core 交互；战斗界面只读取 `Battle` 对象并下达指令。
 - 修改战斗或 AI 数值后，请跑 `npm test` 与 `SEEDS=1,2,3 npm run sim` 对照统计。
+
+## 铺开新内容的方法
+- **新人物**：在 `data/generals.ts` 加名字与类型；`data/lore.ts` 的 `LORE[id]` 手写生平/性格/志向/关系/台词（不写则自动生成）；`data/portraits.ts` 君主可写 `RULER_DESIGNS`，普通武将可只写 `GENERAL_HINTS`；用 `IDS=.. npx tsx scripts/portraits.ts` 看合集图。名字不得用现实名人或三国人物（`tests/lore.test.ts` 会拦）。
+- **新势力主线/个人任务**：在 `data/quests.ts` 写 `SCENES` 与 `QUESTS`（条件、时限、奖惩、分支均为声明式），`data/lore.ts` 的 `CAST` 指定核心班底，`core/quests.ts` 的 `hasMainLine` 打开该势力。军情任务按局势自动生成，对所有势力有效。
+- 任何 `GameState` 新字段：提高 `SAVE_VERSION`，在 `core/save.ts` 的 `migrate` 补默认值，并补旧档升级测试。
 
 ## 原创要求（硬性）
 - 世界观为架空“九川大陆”。势力、武将、城池、兵种、武将技、宝物、事件全部自创；不得使用三国人物名或“换一个字”的影射。
