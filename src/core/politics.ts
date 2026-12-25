@@ -143,3 +143,31 @@ export function handleOwnerChange(s: GameState, cityId: number, to: number): voi
   s.captureLog.push({ by: to, from, city: cityId, abs: s.absDay });
   checkFactions(s);
 }
+
+/** 纳土归附：一家已据有六成城池时，与其接壤、只剩三城以内且兵力悬殊的 AI 势力，每月有一成机会举国归降。
+ *  玩家的势力永不会被动归附；玩家自己成为霸主时同样能受降。 */
+export function submitRemnants(s: GameState): void {
+  const n = new Array<number>(s.factions.length).fill(0); const might = new Array<number>(s.factions.length).fill(0);
+  for (const c of s.cities) if (c.owner >= 0) { n[c.owner]!++; might[c.owner]! += c.reserve; }
+  const h = n.indexOf(Math.max(...n));
+  if (n[h]! < s.cities.length * 0.6) return;
+  for (const g of s.generals) if (g.status === 'active' && g.faction >= 0) might[g.faction]! += g.troops;
+  for (const f of s.factions) {
+    if (!f.alive || f.id === h || f.id === s.player || n[f.id]! === 0 || n[f.id]! > 3 || might[h]! < might[f.id]! * 4) continue;
+    const mine = s.cities.filter((c) => c.owner === f.id);
+    if (!mine.some((c) => NEIGHBORS[c.id]!.some((x) => s.cities[x]!.owner === h))) continue;
+    const rng = rngOf(s); const yes = rng.chance(0.1); saveRng(s, rng);
+    if (!yes) continue;
+    addLog(s, `${FACTIONS[f.id]!.name}自知大势已去，向${FACTIONS[h]!.name}纳土归附。`, 'event', h, mine[0]!.id);
+    s.armies = s.armies.filter((a) => a.faction !== f.id);
+    for (const g of s.generals) {
+      if (g.status !== 'active' || g.faction !== f.id) continue;
+      const at = g.loc >= 0 && g.armyId < 0 ? g.loc : mine[0]!.id;
+      g.armyId = -1; g.loc = at;
+      if (g.id === f.ruler) { g.faction = -1; g.status = 'free'; g.troops = 0; } // 旧主归隐
+      else { g.faction = h; g.loyalty = Math.max(50, Math.min(65, g.loyalty)); }
+    }
+    for (const c of mine) handleOwnerChange(s, c.id, h);
+    if (s.ending) return;
+  }
+}

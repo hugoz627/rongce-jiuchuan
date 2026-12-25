@@ -56,7 +56,7 @@ export function runAI(s: GameState, f: number, opts: { think?: number } = {}): v
   if (!fs.alive) return;
   const p = FACTIONS[f]!.personality;
   const think = opts.think ?? DIFFICULTY_INFO[s.difficulty].aiThink;
-  const stagn = Math.min(0.6, Math.max(0, (s.flags['stagnation'] ?? 0) - 4) / 40);
+  const stagn = Math.min(0.6, Math.max(0, (s.flags['stagnation'] ?? 0) - 15) / 40);
   const cities = ownerCities(s, f);
   // ---- 各城内政 ----
   for (const c of cities) {
@@ -288,7 +288,7 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
       const snow = mine.length >= 20 ? 0.5 : mine.length >= 16 ? 0.38 : mine.length >= 12 ? 0.25 : mine.length >= 8 ? 0.12 : 0; // 大国乘势：后期不至于长年僵持
       const weakFoe = s.cities.filter((x) => x.owner === t.owner).length <= 2 ? 0.25 : 0;
       const over = Math.min(0.8, Math.max(0, might[f]! / Math.max(1, might[t.owner]!) - 2) * 0.16);
-      const need = Math.max((mine.length >= 16 ? 0.75 : 0.9) - diffBoost * 0.5 - over * 0.6 - stagn * 0.5, 1.25 - over - weakFoe + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow);
+      const need = Math.max((mine.length >= 16 ? 0.75 : 0.9) - diffBoost * 0.5 - over * 0.6 - stagn * 0.4, 1.25 - over - weakFoe + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow);
       if (ratio < need) continue;
       const size = { L: 3, M: 2, S: 1 }[cityDef(t.id).size];
       const weakOwner = s.cities.filter((x) => x.owner === t.owner).length <= 3 ? 0.5 : 0;

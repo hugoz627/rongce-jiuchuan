@@ -5,7 +5,7 @@ import { runAI } from './ai';
 import { runQuestPilot } from './questpilot';
 import { processEvents } from './events';
 import { PendingBattle, stepArmies, autoResolve } from './campaign';
-import { checkFactions, ensureRuler } from './politics';
+import { checkFactions, ensureRuler, submitRemnants } from './politics';
 import { ownerCities, rngOf, saveRng } from './world';
 import { finishScene, resolveScene, monthlyStory, tickQuests } from './quests';
 import { applyFeuds, checkAmbitions } from './lore';
@@ -46,6 +46,7 @@ function monthlyStep(s: GameState, autopilot: Autopilot): void {
     else if (autopilot) runAI(s, f.id, { think: autopilot === 'quest' ? runQuestPilot(s) : 1 });
   }
   processEvents(s);
+  submitRemnants(s);
   monthlyStory(s);
   const after = s.cities.map((c) => c.owner).join(',');
   // 天下久无易手则诸侯思动：城池一个月未易主便累积一月（内线调兵不算打破僵局）

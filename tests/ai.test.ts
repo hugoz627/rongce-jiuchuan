@@ -1,3 +1,4 @@
+import { submitRemnants } from '../src/core/politics';
 import { describe, it, expect } from 'vitest';
 import { mkGame } from './helpers';
 import { runAI, cityDefense } from '../src/core/ai';
@@ -72,5 +73,24 @@ describe('AI 决策', () => {
       return launched;
     };
     expect(trial(1)).toBeGreaterThanOrEqual(trial(9));
+  });
+});
+
+describe('纳土归附', () => {
+  const stage = (hero: number, weak: number, player: number) => {
+    const s = mkGame(0, player); for (const c of s.cities) c.owner = hero;
+    const w = 32; s.cities[w]!.owner = weak; s.cities[w]!.reserve = 0;
+    for (const g of s.generals) { if (g.status !== 'active') continue; if (g.faction === weak) { g.loc = w; g.troops = 100; } else if (g.faction === hero) g.troops = 3000; else { g.faction = -1; g.status = 'free'; } }
+    for (const f of s.factions) f.alive = f.id === hero || f.id === weak; return s;
+  };
+  it('霸主据有六成城池后，接壤的弱小 AI 势力会归降，天下得以一统', () => {
+    const s = stage(4, 8, 4); const staff = s.generals.filter((g) => g.faction === 8 && g.id !== s.factions[8]!.ruler).map((g) => g.id); const ruler = s.factions[8]!.ruler;
+    for (let i = 0; i < 200 && s.factions[8]!.alive; i++) submitRemnants(s);
+    expect(s.factions[8]!.alive).toBe(false); expect(s.ending?.kind).toBe('victory'); expect(s.generals[ruler]!.status).toBe('free');
+    for (const id of staff) expect(s.generals[id]!.faction).toBe(4);
+  });
+  it('玩家的势力永不会被动归附', () => {
+    const s = stage(4, 8, 8); for (let i = 0; i < 300; i++) submitRemnants(s);
+    expect(s.factions[8]!.alive).toBe(true); expect(s.cities[32]!.owner).toBe(8);
   });
 });
