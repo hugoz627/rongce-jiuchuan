@@ -3,7 +3,7 @@ import { buildSync } from 'esbuild';
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 const out = process.argv[2] ?? 'docs/shots/rework2'; const only = process.argv[3]?.split(','); fs.mkdirSync(out, { recursive: true });
-const res = buildSync({ entryPoints: ['scripts/battle-entry.ts'], bundle: true, write: false, format: 'iife', target: 'es2022', outdir: 'x', define: { 'import.meta.glob': 'undefined' } });
+const res = buildSync({ entryPoints: ['scripts/battle-entry.ts'], bundle: true, write: false, format: 'iife', target: 'es2022', outdir: 'x' });
 const js = res.outputFiles.find((f) => f.path.endsWith('.js'))!.text; const css = res.outputFiles.find((f) => f.path.endsWith('.css'))?.text ?? '';
 const A = [[2, 0, 1500, 0], [14, 5, 1000, 1], [12, 3, 1200, 3]]; const B = [[0, 1, 1400, 2], [100, 6, 900, 1], [45, 4, 1100, 6]];
 const S = (scenery: string, weather: string, light: string, t: number, x: object = {}) => ({ look: { scenery, weather, light }, a: A, b: B, fa: 2, fb: 0, t, ...x });

@@ -4,7 +4,9 @@
   "private": true,
   "description": "戎策九川：原创单机网页策略游戏",
   "type": "module",
-  "engines": { "node": ">=20.11" },
+  "engines": {
+    "node": ">=20.11"
+  },
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
@@ -13,7 +15,9 @@
     "build": "tsc --noEmit && vite build && vite build --mode single",
     "preview": "vite preview --port 4173",
     "sim": "tsx scripts/sim.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "portraits:import": "tsx scripts/import-portraits.ts",
+    "portraits:prompts": "tsx scripts/build-prompts.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
