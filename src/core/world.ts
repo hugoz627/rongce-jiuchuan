@@ -141,6 +141,7 @@ export function createGame(scenarioId: number, player: number, difficulty: Diffi
   const count: Record<number, number> = {};
   for (const g of generals) {
     if (g.id < 10) continue;
+    if (GENERALS[g.id]!.debut > 0) { g.status = 'unborn'; g.age = GENERALS[g.id]!.age; continue; }
     const city = cities[GENERALS[g.id]!.home]!;
     const f = city.owner;
     const serving = state.factions[f]!.alive && (count[f] ?? 0) < 12 && rng.chance(0.62);

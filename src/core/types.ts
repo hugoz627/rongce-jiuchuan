@@ -1,6 +1,6 @@
 /** 游戏状态类型：全部为可 JSON 序列化的纯数据。 */
 export type Difficulty = 'easy' | 'normal' | 'hard';
-export type GeneralStatus = 'active' | 'captive' | 'free' | 'dead' | 'hidden';
+export type GeneralStatus = 'active' | 'captive' | 'free' | 'dead' | 'hidden' | 'unborn';
 
 export interface Facilities {
   barracks: number; // 兵营 1-3
@@ -80,6 +80,7 @@ export interface ArmyState {
   cargo: { gold: number; food: number; reserve: number };
   origin: number;
   engaged: boolean; // 已被战斗锁定
+  noBattleUntil: number; // 绝对日，之前不会再触发遭遇战
 }
 
 export type LogKind = 'info' | 'war' | 'event' | 'econ' | 'good' | 'bad';

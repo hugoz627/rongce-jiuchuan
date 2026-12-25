@@ -5,7 +5,7 @@ import { Personality } from '../data/factions';
 
 const DEFAULT_P: Personality = { aggr: 0.5, econ: 0.5, caution: 0.5, recruit: 0.5, mercy: 0.5 };
 
-function groupStrength(b: Battle, g: Group): number {
+function groupStrength(_b: Battle, g: Group): number {
   let s = 0;
   for (const e of g.ents) if (!e.dead && !e.fled && !e.isSummon) s += e.isHero ? 6 * (e.hp / e.maxHp) : e.hp / e.maxHp;
   return s;

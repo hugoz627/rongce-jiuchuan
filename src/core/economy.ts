@@ -7,6 +7,7 @@ import {
 } from './world';
 import { MAX_SKILLS, canLearn, gainExp, skillLearnCost } from './generals';
 import { ITEMS } from '../data/items';
+import { GENERALS } from '../data/generals';
 import { FACTIONS } from '../data/factions';
 import { SKILLS } from '../data/skills';
 import { UNITS } from '../data/units';
@@ -311,12 +312,12 @@ export function ownerPower(s: GameState, f: number): number {
 export function cityIncome(s: GameState, c: CityState): number {
   const f = c.owner;
   const diff = f >= 0 && !s.factions[f]!.isPlayer ? DIFFICULTY_INFO[s.difficulty].aiIncome : 1;
-  return Math.round((c.commerce * 0.55 + c.pop / 220) * (0.5 + c.loyalty / 200) * diff);
+  return Math.round((c.commerce * 0.5 + c.pop / 260) * (0.5 + c.loyalty / 200) * diff);
 }
 export function cityUpkeep(s: GameState, c: CityState): { gold: number; food: number } {
   let troops = c.reserve;
   for (const g of generalsInCity(s, c.id, c.owner)) troops += g.troops;
-  return { gold: Math.round(troops * 0.03), food: Math.round(troops * 0.12) };
+  return { gold: Math.round(troops * 0.09), food: Math.round(troops * 0.12) };
 }
 export function cityHarvest(c: CityState, month: number): number {
   const base = month === 10 ? 8 : month === 6 ? 4 : 0;
@@ -330,7 +331,14 @@ export function processMonth(s: GameState): void {
     const diff = !s.factions[c.owner]!.isPlayer ? DIFFICULTY_INFO[s.difficulty].aiIncome : 1;
     c.gold += cityIncome(s, c);
     const up = cityUpkeep(s, c);
-    c.gold = Math.max(0, c.gold - up.gold);
+    if (c.gold < up.gold) {
+      // 军饷不足：士兵逃散
+      c.gold = 0;
+      c.reserve = Math.floor(c.reserve * 0.95);
+      for (const g of generalsInCity(s, c.id, c.owner)) g.troops = Math.floor(g.troops * 0.95);
+      c.loyalty = Math.max(15, c.loyalty - 1);
+      if (c.owner === s.player) addLog(s, `${cityDef(c.id).name}军饷不足，士兵逃散！`, 'bad', c.owner, c.id);
+    } else c.gold -= up.gold;
     c.food += Math.round(cityHarvest(c, s.month) * diff);
     c.food -= up.food;
     if (c.food < 0) {
@@ -382,8 +390,18 @@ export function processMonth(s: GameState): void {
   if (s.month === 1) {
     for (const g of s.generals) {
       if (g.status === 'dead') continue;
+      if (g.status === 'unborn') {
+        const d = GENERALS[g.id]!.debut;
+        if (s.year - s.startYear >= d) {
+          g.status = rng.chance(0.5) ? 'free' : 'hidden';
+          g.loc = rng.int(0, 39);
+          g.searchedIn = g.loc;
+          if (g.status === 'free') addLog(s, `${g.name}初出茅庐，现身于${cityDef(g.loc).name}。`, 'event', -1, g.loc);
+        }
+        continue;
+      }
       g.age++;
-      if (g.age >= 62 && rng.chance((g.age - 58) * 0.022)) {
+      if (g.age >= 66 && rng.chance((g.age - 64) * 0.03)) {
         const wasActive = g.status === 'active';
         if (wasActive || g.status === 'captive' || g.status === 'free') {
           const wasFaction = g.faction;

@@ -20,6 +20,7 @@ export interface GeneralDef {
   unit: number; // 擅长兵种
   skills: number[];
   loyaltyBase: number;
+  debut: number; // 登场年份偏移（0 表示开局即在）
 }
 
 // 前 10 位为各势力君主，对应 FACTIONS[i].ruler
@@ -49,7 +50,14 @@ const RAW: Array<[string, Arch]> = [
   ['纪长风', 'L'], ['祝承烈', 'L'], ['萧衡', 'L'], ['魏然', 'L'], ['昌盛', 'L'], ['裘镇岳', 'L'], ['郜平川', 'L'],
   ['濮阳策', 'L'], ['单威', 'L'], ['沙千里', 'L'], ['安世', 'L'],
   ['尹长歌', 'B'], ['戎百里', 'W'], ['钟离烬', 'W'], ['葛清泉', 'Z'], ['辛无痕', 'A'], ['佟烈风', 'C'], ['乜行', 'B'], ['那木罕', 'C'],
+  // 后起之秀：随岁月陆续登场
+  ['寒松', 'W'], ['苏晚晴*', 'Z'], ['阚惊澜', 'W'], ['路飞鸿', 'C'], ['璩明远', 'Z'], ['訾千寻*', 'M'], ['危楼', 'A'], ['郎朗', 'B'],
+  ['覃知秋', 'Z'], ['卜云天', 'C'], ['苍野', 'W'], ['符青鸾*', 'A'], ['逢春', 'B'], ['鄢长庚', 'L'], ['庞青岩', 'W'], ['岑小楼', 'B'],
+  ['夔龙', 'W'], ['米归鸿', 'A'], ['郝清和', 'Z'], ['羊舌砚', 'M'], ['耿烈', 'W'], ['蒯无涯', 'Z'], ['谯明', 'B'], ['甄若虚', 'M'],
+  ['阮惊鸿*', 'C'], ['宿星河', 'L'], ['吉光', 'B'], ['卓不群', 'W'], ['施南风', 'C'], ['褚怀远', 'L'], ['左丘明月', 'Z'], ['越长歌', 'A'],
+  ['戈止', 'W'], ['闾丘野', 'B'], ['堵川', 'W'], ['权衡', 'Z'], ['习惊雷', 'W'], ['牛百岁', 'B'], ['盛世昌', 'L'], ['麦穗*', 'A'],
 ];
+export const FIRST_DEBUT_INDEX = 130;
 
 const ARCH_RANGE: Record<Arch, { wu: [number, number]; zhi: [number, number]; unit: number[]; pool: number[] }> = {
   W: { wu: [76, 96], zhi: [28, 60], unit: [2, 1, 0, 6], pool: [0, 1, 2, 3, 4, 5, 6, 11, 13, 14, 12, 15] },
@@ -72,7 +80,8 @@ function build(i: number, raw: [string, Arch]): GeneralDef {
   const bump = ruler ? 6 : 0;
   const wu = Math.min(99, Math.round(rr.wu[0] + rnd(1) * (rr.wu[1] - rr.wu[0]) + bump));
   const zhi = Math.min(99, Math.round(rr.zhi[0] + rnd(2) * (rr.zhi[1] - rr.zhi[0]) + bump));
-  const lv = ruler ? 9 + Math.floor(rnd(3) * 4) : Math.max(1, Math.min(12, Math.round((wu + zhi - 100) / 13 + rnd(3) * 3)));
+  const young = i >= FIRST_DEBUT_INDEX;
+  const lv = young ? 1 : ruler ? 9 + Math.floor(rnd(3) * 4) : Math.max(1, Math.min(12, Math.round((wu + zhi - 100) / 13 + rnd(3) * 3)));
   const unit = rr.unit[Math.floor(rnd(4) * rr.unit.length)]!;
   const skills: number[] = [];
   const cand = rr.pool.filter((sid) => {
@@ -92,7 +101,7 @@ function build(i: number, raw: [string, Arch]): GeneralDef {
     arch,
     female: isFemale,
     home: i < 10 ? -1 : Math.floor(rnd(5) * 40),
-    age: 20 + Math.floor(rnd(6) * 38) + (ruler ? 8 : 0),
+    age: i >= FIRST_DEBUT_INDEX ? 17 + Math.floor(rnd(6) * 5) : 20 + Math.floor(rnd(6) * 34) + (ruler ? 8 : 0),
     wu,
     zhi,
     maxHp: Math.round(70 + wu * 0.7 + rnd(7) * 20),
@@ -102,6 +111,7 @@ function build(i: number, raw: [string, Arch]): GeneralDef {
     unit,
     skills,
     loyaltyBase: 55 + Math.floor(rnd(12) * 40),
+    debut: i >= FIRST_DEBUT_INDEX ? 3 + Math.floor(((i - FIRST_DEBUT_INDEX) / 40) * 36) : 0,
   };
 }
 

@@ -171,7 +171,7 @@ export class Battle {
     const used = new Set(act.map((g) => g.slot));
     for (let slot = 0; slot < MAX_ACTIVE; slot++) {
       if (used.has(slot)) continue;
-      const next = this.groups.find((g) => g.side === side && g.status === 'queued' && g.gen.troops > 0);
+      const next = this.groups.find((g) => g.side === side && g.status === 'queued');
       if (!next) break;
       if (!initial && this.spawnWait[side] > 0) break;
       this.spawnGroup(next, slot, initial);
@@ -187,7 +187,7 @@ export class Battle {
     const gen = g.gen;
     const u = UNITS[gen.unit]!;
     const fm = FORMATIONS[gen.formation] ?? FORMATIONS[0]!;
-    const n = Math.max(1, Math.ceil(gen.troops / this.per));
+    const n = Math.ceil(gen.troops / this.per);
     g.sprites0 = n;
     const siege = this.setup.siege;
     const isDef = siege && siege.defenderSide === g.side;
@@ -336,15 +336,14 @@ export class Battle {
   }
 
   private updateGroups(dt: number): void {
-    void dt;
     for (const g of this.groups) {
       if (g.status !== 'active') continue;
-      const living = g.ents.filter((e) => !e.dead && !e.fled && !e.isSummon);
-      const soldiers = living.filter((e) => !e.isHero).length;
+      let soldiers = 0;
+      for (const e of g.ents) if (!e.dead && !e.fled && !e.isSummon && !e.isHero) soldiers++;
       const heroGone = !g.hero || g.hero.dead || g.hero.fled;
       if (g.hero && g.hero.dead) g.heroDown = true;
       if (g.hero && g.hero.fled && !g.hero.dead) g.heroFled = true;
-      g.ents = g.ents.filter((e) => !e.dead || e.deadT < 1);
+      if (this.time - g.enterT > 0 && Math.floor(this.time) !== Math.floor(this.time - dt)) g.ents = g.ents.filter((e) => !e.dead || e.deadT < 1);
       if (soldiers === 0 && heroGone) {
         g.status = 'done';
         this.fillSlots(g.side);
@@ -439,7 +438,7 @@ export class Battle {
       if (d <= reach) {
         if (e.cdLeft <= 0) this.attack(e, g, t);
       } else if (order !== 'hold' || d < e.range + 90) {
-        const stepLen = spdNow * dt;
+        const stepLen = Math.min(spdNow * dt, Math.max(0, d - reach * 0.9));
         const inv = 1 / (d || 1);
         moveX = dx * inv * stepLen;
         moveY = dy * inv * stepLen;
@@ -530,7 +529,7 @@ export class Battle {
     e.atkAnim = 0.22;
     const mul = (1 + e.atkUp - e.atkDn) * (order_is_charge(g) ? 1.2 : 1);
     let cover = 1;
-    if (this.gate && !this.gate.broken && e.side === this.gate.attSide && u.splash === 0) cover = 0.72;
+    if (this.gate && !this.gate.broken && e.side === this.gate.attSide && u.splash === 0) cover = 0.8;
     const dmg = e.atk * Math.max(0.2, mul) * cover;
     if (u.ranged) {
       this.addFx(u.id === 8 ? 'fireball' : 'arrow', e.x, e.y - 4, t.x, t.y - 4, 0, 0, 0, u.id === 8 ? '#ff8a3a' : '#f0e6c0', u.id === 8 ? 0.45 : 0.25);
@@ -605,30 +604,42 @@ export class Battle {
     if (this.events.length < 40 && this.rng.chance(0.1)) this.events.push(tgt.isHero ? 'herodown' : 'die');
   }
 
+  private gridHead = new Int32Array(0);
+  private gridNext = new Int32Array(0);
+  private sepList: Ent[] = [];
+
   /** 邻近分离，避免叠成一团 */
   private separate(): void {
     const cell = 14;
-    const cols = Math.ceil(FIELD_W / cell) + 2;
-    const grid = new Map<number, Ent[]>();
-    for (const side of [0, 1] as const) {
-      for (const e of this.alive[side]) {
-        const key = Math.floor(e.y / cell) * cols + Math.floor((e.x + 20) / cell);
-        const arr = grid.get(key);
-        if (arr) arr.push(e); else grid.set(key, [e]);
-      }
+    const cols = Math.ceil((FIELD_W + 80) / cell);
+    const rows = Math.ceil(FIELD_H / cell) + 2;
+    if (this.gridHead.length !== cols * rows) this.gridHead = new Int32Array(cols * rows);
+    this.gridHead.fill(-1);
+    const list = this.sepList;
+    list.length = 0;
+    for (const side of [0, 1] as const) for (const e of this.alive[side]) list.push(e);
+    if (this.gridNext.length < list.length) this.gridNext = new Int32Array(list.length * 2);
+    const head = this.gridHead;
+    const next = this.gridNext;
+    const keyOf = (e: Ent) => Math.max(0, Math.min(rows - 1, Math.floor(e.y / cell))) * cols + Math.max(0, Math.min(cols - 1, Math.floor((e.x + 40) / cell)));
+    for (let i = 0; i < list.length; i++) {
+      const k = keyOf(list[i]!);
+      next[i] = head[k]!;
+      head[k] = i;
     }
-    for (const side of [0, 1] as const) {
-      for (const e of this.alive[side]) {
-        const cx = Math.floor((e.x + 20) / cell);
-        const cy = Math.floor(e.y / cell);
-        let px = 0;
-        let py = 0;
-        for (let oy = -1; oy <= 1; oy++) {
-          for (let ox = -1; ox <= 1; ox++) {
-            const arr = grid.get((cy + oy) * cols + cx + ox);
-            if (!arr) continue;
-            for (const o of arr) {
-              if (o === e) continue;
+    const gate = this.gate;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i]!;
+      const cx = Math.max(1, Math.min(cols - 2, Math.floor((e.x + 40) / cell)));
+      const cy = Math.max(1, Math.min(rows - 2, Math.floor(e.y / cell)));
+      let px = 0;
+      let py = 0;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          let j = head[(cy + oy) * cols + cx + ox]!;
+          while (j >= 0) {
+            if (j !== i) {
+              const o = list[j]!;
               const dx = e.x - o.x;
               const dy = e.y - o.y;
               const d2 = dx * dx + dy * dy;
@@ -640,15 +651,16 @@ export class Battle {
                 py += (dy / d || 0.5) * push;
               }
             }
+            j = next[j]!;
           }
         }
-        if (px || py) {
-          e.x += Math.max(-1.5, Math.min(1.5, px));
-          e.y = Math.max(10, Math.min(FIELD_H - 10, e.y + Math.max(-1.5, Math.min(1.5, py))));
-          if (this.gate) {
-            const gate = this.gate;
-            if (!gate.broken) { if (e.side === gate.attSide) { if ((gate.attSide === 0 && e.x > gate.x - 3) || (gate.attSide === 1 && e.x < gate.x + 3)) e.x = gate.x + (gate.attSide === 0 ? -3 : 3); } }
-          }
+      }
+      if (px || py) {
+        e.x += Math.max(-1.5, Math.min(1.5, px));
+        e.y = Math.max(10, Math.min(FIELD_H - 10, e.y + Math.max(-1.5, Math.min(1.5, py))));
+        if (gate && !gate.broken && e.side === gate.attSide) {
+          if (gate.attSide === 0 && e.x > gate.x - 3) e.x = gate.x - 3;
+          else if (gate.attSide === 1 && e.x < gate.x + 3) e.x = gate.x + 3;
         }
       }
     }
@@ -841,7 +853,7 @@ export class Battle {
     let troops = 0;
     for (const g of this.groups) {
       if (g.side !== side) continue;
-      if (g.status === 'queued' && g.gen.troops > 0) { groups++; troops += g.gen.troops; }
+      if (g.status === 'queued') { groups++; troops += g.gen.troops; }
       else if (g.status === 'active') {
         groups++;
         for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) troops += (e.hp / e.maxHp) * this.per;
