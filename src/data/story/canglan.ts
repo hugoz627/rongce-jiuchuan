@@ -229,7 +229,7 @@ const QUESTS: QuestDef[] = [
     onDone: [{ k: 'gold', v: 2000 }, { k: 'loyalty', gen: 10, v: 6 }, { k: 'scene', id: 'm4a_done' }], onFail: [{ k: 'loyalty', gen: 13, v: -5 }, { k: 'scene', id: 'm4a_fail' }], doneText: '民心归附。', failText: '政令未行。' }),
   mk({ id: 'm4b', layer: 'main', title: '第四章 · 威加诸侯', desc: '持令号召诸侯，须以实力为后盾：在期限内比当前多占两座城池。', objectives: [{ t: 'citiesGain', n: 2 }], days: 360,
     onDone: [{ k: 'gold', v: 2000 }, { k: 'exp', gen: 11, v: 150 }, { k: 'scene', id: 'm4b_done' }], onFail: [{ k: 'loyalty', gen: 11, v: -5 }, { k: 'scene', id: 'm4b_fail' }], doneText: '声威大振。', failText: '号令不行。' }),
-  mk({ id: 'm5a', layer: 'main', title: '终章 · 天下归心', desc: '以遗令为约、以仓廪为本：在六年之内占有至少 8 座城池（且较受命时多 2 城），并使所有城池民忠不低于 70。', objectives: [{ t: 'cities', n: 8, plus: 2 }, { t: 'allLoyalty', v: 70 }], days: 2160,
+  mk({ id: 'm5a', layer: 'main', title: '终章 · 天下归心', desc: '以遗令为约、以仓廪为本：在六年之内占有至少 6 座城池（且较受命时多 2 城），并使所有城池民忠不低于 64。', objectives: [{ t: 'cities', n: 6, plus: 2 }, { t: 'allLoyalty', v: 64 }], days: 2160,
     onDone: [{ k: 'scene', id: 'end_people' }], onFail: [{ k: 'scene', id: 'end_fail' }], doneText: '天下归心。', failText: '遗令成空。' }),
   mk({ id: 'm5b', layer: 'main', title: '终章 · 称霸', desc: '凭借威势与兵锋：在六年之内占有至少 9 座城池，且较受命时再拓 4 城。', objectives: [{ t: 'cities', n: 9, plus: 4 }], days: 2160,
     onDone: [{ k: 'scene', id: 'end_power' }], onFail: [{ k: 'scene', id: 'end_fail' }], doneText: '霸业已成。', failText: '遗令成空。' }),

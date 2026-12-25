@@ -102,12 +102,12 @@ export const qiyun: FactionStory = {
     ], {
       banner: '第五章 · 冬至',
       choices: [
-        { id: 'guard', label: '答“守”。观下六城，一座也不让人熏黑', hint: '终章：四年之后，占有至少 6 城，且各城民忠不低于 68（到期核验）。', effects: [flag('qy5', 1), { k: 'cityLoyalty', v: 6 }, { k: 'loyalty', gen: 120, v: 8 }, begin('qy5a')] },
+        { id: 'guard', label: '答“守”。观下六城，一座也不让人熏黑', hint: '终章：六年之内，占有至少 6 城，且各城民忠不低于 62，并经得起两年。', effects: [flag('qy5', 1), { k: 'cityLoyalty', v: 6 }, { k: 'loyalty', gen: 120, v: 8 }, begin('qy5a')] },
         { id: 'gather', label: '答“聚”。老朽也该下一回山了', hint: '终章：六年之内，占有至少 7 座城池，且较受命时再拓 3 城。', effects: [flag('qy5', 2), { k: 'reserve', v: 2000 }, { k: 'loyalty', gen: 48, v: 8 }, begin('qy5b')] },
       ],
     }),
     scene('qy_end_a', '终章 · 六城云海', [
-      [N, '四年里，山下换了几茬旗号，观下这几座城的炊烟没有断过一天。云海漫上来的时候，是白的。'],
+      [N, '这几年里，山下换了几茬旗号，观下这几座城的炊烟没有断过一天。云海漫上来的时候，是白的。'],
       [96, '师父，云是白的。'],
       [R, '本来就是白的。'],
       [96, '前几年不是。前几年带着灰。'],
@@ -159,7 +159,7 @@ export const qiyun: FactionStory = {
       onDone: [{ k: 'reserve', v: 1200 }, { k: 'exp', gen: 55, v: 200 }, go('qy4a_done')], onFail: [go('qy4_fail')], doneText: '雨停了，还有七十多人没走。', failText: '图还没有交出去。' }),
     q({ id: 'qy4b', layer: 'main', title: '第四章 · 立营', desc: '十四个月内建成一座二级兵营，使山门有人可守。', objectives: [{ t: 'fac', kind: 'barracks', lv: 2, n: 1 }], days: 420,
       onDone: [{ k: 'reserve', v: 1500 }, { k: 'exp', gen: 120, v: 200 }, go('qy4b_done')], onFail: [go('qy4_fail')], doneText: '闩有了，平时不用。', failText: '图还没有交出去。' }),
-    q({ id: 'qy5a', layer: 'main', title: '终章 · 守', desc: '四年之后核验：占有至少 6 城，且各城民忠不低于 68。', objectives: [{ t: 'cities', n: 6 }, { t: 'allLoyalty', v: 68 }], keep: true, days: 1440, onDone: [go('qy_end_a')], onFail: [go('qy_end_f')], doneText: '云是白的。', failText: '山上起了大雾。' }),
+    q({ id: 'qy5a', layer: 'main', title: '终章 · 守', desc: '六年之内，占有至少 6 城，且各城民忠不低于 62（最早于受命两年后结算，届时须全部具备）。', objectives: [{ t: 'cities', n: 6 }, { t: 'allLoyalty', v: 62 }], minDays: 720, days: 2160, onDone: [go('qy_end_a')], onFail: [go('qy_end_f')], doneText: '云是白的。', failText: '山上起了大雾。' }),
     q({ id: 'qy5b', layer: 'main', title: '终章 · 聚', desc: '六年之内，占有至少 7 座城池，且较受命时再拓 3 城。', objectives: [{ t: 'cities', n: 7, plus: 3 }], days: 2160, onDone: [go('qy_end_b')], onFail: [go('qy_end_f')], doneText: '他说了第二个字。', failText: '山上起了大雾。' }),
     q({ id: 'qyp1', layer: 'personal', title: '蓝既明《一箭》', desc: '蓝既明亲自击破 450 名敌兵。', objectives: [{ t: 'kills', gen: 105, n: 450 }], days: 480, startAfterDays: 180, requires: 105,
       onStart: [go('qyp1_s')], onDone: [{ k: 'exp', gen: 105, v: 260 }, { k: 'loyalty', gen: 105, v: 10 }, go('qyp1_d')], onFail: [go('qyp1_f')], doneText: '风大加衣。', failText: '听着风就睡着了。' }),
