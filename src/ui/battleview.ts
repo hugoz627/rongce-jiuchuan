@@ -397,7 +397,7 @@ export class BattleView {
       for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) troops += (e.hp / e.maxHp) * g.per;
       if (g.status === 'queued') troops = g.gen.troops;
       const state = g.status === 'queued' ? '待命出战' : g.status === 'done' ? '已退出' : g.routed ? '溃败' : '';
-      c.troops.textContent = `兵${Math.round(troops)}/${g.startTroops} 气${Math.round(g.morale)} ${state}${g.heroDown ? ' 将倒' : g.heroFled ? ' 将退' : ''}`;
+      c.troops.textContent = `兵${Math.min(g.startTroops, Math.round(troops))}/${g.startTroops} 气${Math.round(g.morale)} ${state}${g.heroDown ? ' 将倒' : g.heroFled ? ' 将退' : ''}`;
       const hero = g.hero;
       c.hp.style.width = hero ? Math.max(0, (hero.hp / hero.maxHp) * 100) + '%' : '0%';
       c.mp.style.width = Math.max(0, (g.mp / g.maxMp) * 100) + '%';

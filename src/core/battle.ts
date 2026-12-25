@@ -753,9 +753,11 @@ export class Battle {
 
   /** 邻近分离，避免叠成一团 */
   private separate(): void {
-    const cell = 58;
-    const cols = Math.ceil((FIELD_W + 80) / cell);
-    const rows = Math.ceil(FIELD_H / cell) + 2;
+    // 细网格：步兵只查相邻格，骑兵身长，前后多查一格
+    const cw = 32;
+    const ch = 18;
+    const cols = Math.ceil((FIELD_W + 80) / cw);
+    const rows = Math.ceil(FIELD_H / ch) + 2;
     if (this.gridHead.length !== cols * rows) this.gridHead = new Int32Array(cols * rows);
     this.gridHead.fill(-1);
     const list = this.sepList;
@@ -764,7 +766,7 @@ export class Battle {
     if (this.gridNext.length < list.length) this.gridNext = new Int32Array(list.length * 2);
     const head = this.gridHead;
     const next = this.gridNext;
-    const keyOf = (e: Ent) => Math.max(0, Math.min(rows - 1, Math.floor(e.y / cell))) * cols + Math.max(0, Math.min(cols - 1, Math.floor((e.x + 40) / cell)));
+    const keyOf = (e: Ent) => Math.max(0, Math.min(rows - 1, Math.floor(e.y / ch))) * cols + Math.max(0, Math.min(cols - 1, Math.floor((e.x + 40) / cw)));
     for (let i = 0; i < list.length; i++) {
       const k = keyOf(list[i]!);
       next[i] = head[k]!;
@@ -773,21 +775,25 @@ export class Battle {
     const gate = this.gate;
     for (let i = 0; i < list.length; i++) {
       const e = list[i]!;
-      const cx = Math.max(1, Math.min(cols - 2, Math.floor((e.x + 40) / cell)));
-      const cy = Math.max(1, Math.min(rows - 2, Math.floor(e.y / cell)));
+      const cx = Math.max(1, Math.min(cols - 2, Math.floor((e.x + 40) / cw)));
+      const cy = Math.max(1, Math.min(rows - 2, Math.floor(e.y / ch)));
+      const eCav = UNITS[e.unit]!.cavalry;
+      const sx = eCav ? 2 : 1;
       let px = 0;
       let py = 0;
       for (let oy = -1; oy <= 1; oy++) {
-        for (let ox = -1; ox <= 1; ox++) {
+        for (let ox = -sx; ox <= sx; ox++) {
+          if (cx + ox < 0 || cx + ox >= cols) continue;
           let j = head[(cy + oy) * cols + cx + ox]!;
           while (j >= 0) {
             if (j !== i) {
               const o = list[j]!;
-              const both = UNITS[e.unit]!.cavalry && UNITS[o.unit]!.cavalry;
+              const oCav = UNITS[o.unit]!.cavalry;
+              const both = eCav && oCav;
               const dx = (e.x - o.x) * (both ? 0.44 : 1);
               const dy = (e.y - o.y) * (both ? (e.side !== o.side ? 1.5 : 1) : 1.12);
               const d2 = dx * dx + dy * dy;
-              const big = UNITS[e.unit]!.cavalry || UNITS[o.unit]!.cavalry;
+              const big = eCav || oCav;
               const hostile = e.side !== o.side; // 两军之间让出一线，交战线看得清
               const r = hostile && both ? 27 : e.isHero || o.isHero ? 15 : big ? 14.5 : hostile ? 13 : 12;
               if (d2 < r * r) {
