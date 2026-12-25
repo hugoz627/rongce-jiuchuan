@@ -1,6 +1,6 @@
 /** 任务引擎：主线、个人任务、军情任务。条件通过真实玩法状态判定，不存在“点一下领奖”。 */
 import { CityState, GameState, QuestState } from './types';
-import { absMonth, addLog, captivesIn, cityDef, cityDistance, generalsInCity, ownerCities, rngOf, saveRng, effWu } from './world';
+import { absMonth, troopCap, addLog, captivesIn, cityDef, cityDistance, generalsInCity, ownerCities, rngOf, saveRng, effWu } from './world';
 import { Cond, Eff, ENDINGS, Guard, QUESTS, QuestDef, R, SCENES, STORY_OF, SceneChoice, SceneDef, StatKey, TargetSel, questDef } from '../data/quests';
 import { RUMORS } from '../data/story/rumors';
 import { FACTIONS } from '../data/factions';
@@ -160,6 +160,15 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         if (!c || (g.status !== 'free' && g.status !== 'hidden')) break;
         g.status = 'active'; g.faction = me; g.loc = c.id; g.armyId = -1; g.captor = -1; g.loyalty = Math.max(75, g.loyalty);
         addLog(s, `${g.name}前来投效。`, 'good', me, c.id);
+        break;
+      }
+      case 'rally': {
+        // 离首府最近的在野武将带旧部来投；按距离、编号排序，不掷骰
+        const c = homeCity(s);
+        if (!c) break;
+        const near = s.generals.filter((g) => g.id >= 10 && (g.status === 'free' || g.status === 'hidden')).sort((a, b) => cityDistance(a.loc, c.id) - cityDistance(b.loc, c.id) || a.id - b.id).slice(0, e.n);
+        for (const g of near) { g.status = 'active'; g.faction = me; g.loc = c.id; g.armyId = -1; g.captor = -1; g.loyalty = Math.max(80, g.loyalty); g.troops = Math.min(e.troops, troopCap(s, g)); }
+        if (near.length) addLog(s, `${near.map((g) => g.name).join('、')}带旧部来投。`, 'good', me, c.id);
         break;
       }
       case 'handOver': {

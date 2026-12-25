@@ -99,7 +99,7 @@ export function buildNewGame(app: App): HTMLElement {
     for (const c of CITIES) { pg.fillStyle = FACTIONS[owners[c.id]!]!.color; pg.beginPath(); pg.arc(c.x * k, c.y * k * (190 / (WORLD_H * k)), c.id === 0 ? 4 : 4.5, 0, 7); pg.fill(); pg.strokeStyle = owners[c.id] === fac ? '#fff' : '#000'; pg.lineWidth = owners[c.id] === fac ? 2 : 1; pg.stroke(); }
     const right = h('div', { class: 'col', style: { width: '320px' } }, prev,
       h('div', { class: 'card col' }, h('b', {}, '难度'), ...(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => h('label', { class: 'row', style: { cursor: 'pointer' } },
-        h('input', { type: 'radio', name: 'diff', value: d, checked: d === diff, onchange: () => { diff = d; } }), h('b', {}, DIFFICULTY_INFO[d]!.name), h('span', { class: 'dim', style: { fontSize: '12px' } }, DIFFICULTY_INFO[d]!.desc)))),
+        h('input', { type: 'radio', name: 'diff', value: d, checked: d === diff, onchange: () => { diff = d; } }), h('b', { style: { whiteSpace: 'nowrap', flex: 'none' } }, DIFFICULTY_INFO[d]!.name), h('span', { class: 'dim', style: { fontSize: '12px' } }, DIFFICULTY_INFO[d]!.desc)))),
       h('div', { class: 'card' }, h('div', { class: 'dim' }, '已选择'), h('div', {}, h('span', { class: 'fdot', style: { background: FACTIONS[fac]!.color } }), h('b', {}, FACTIONS[fac]!.name), `（${sc.name}）`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `“${FACTIONS[fac]!.motto}”`)),
       h('button', { class: 'primary', id: 'btn-start', style: { padding: '12px', fontSize: '18px' }, onclick: () => app.startNewGame(sc.id, fac, diff) }, '踏上征程'));
     body.append(left, mid, right);

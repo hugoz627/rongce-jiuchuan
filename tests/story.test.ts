@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { mkGame } from './helpers';
+import { checkInvariants } from '../scripts/sim';
 import { Cond, Eff, ENDINGS, Guard, QUESTS, SCENES, STORIES, STORY_OF, SceneDef, questDef } from '../src/data/quests';
 import { RUMORS } from '../src/data/story/rumors';
 import { SCENARIOS } from '../src/data/scenarios';
 import { FACTIONS } from '../src/data/factions';
 import { CAST } from '../src/data/lore';
 import { cityCap, cityDef } from '../src/core/world';
-import { finishScene, monthlyStory, pickTarget, questViews, resolveScene, startQuest, tickQuests } from '../src/core/quests';
+import { applyEffects, finishScene, monthlyStory, pickTarget, questViews, resolveScene, startQuest, tickQuests } from '../src/core/quests';
 import { advanceDay, resolveAllAuto } from '../src/core/game';
 import { deserialize, serialize } from '../src/core/save';
 import { SAVE_VERSION } from '../src/core/types';
@@ -192,6 +193,17 @@ describe('结局逐一可达', () => {
       monthlyStory(s); expect(s.quests.filter((x) => x.status === 'active' && questDef(x.def)?.layer === 'main').length).toBe(0);
     });
   }
+});
+
+describe('旧将来投', () => {
+  it('只收在野武将，人数与兵力有上限，编在首府且不动随机数', () => {
+    const s = mkGame(0, 1, 5); const before = new Map(s.generals.map((g) => [g.id, { st: g.status, f: g.faction }])); const rng = s.rngState;
+    applyEffects(s, [{ k: 'rally', n: 5, troops: 500 }]);
+    const came = s.generals.filter((g) => g.faction === 1 && before.get(g.id)!.f !== 1);
+    expect(came.length).toBeGreaterThan(0); expect(came.length).toBeLessThanOrEqual(5);
+    for (const g of came) { expect(['free', 'hidden']).toContain(before.get(g.id)!.st); expect(g.status).toBe('active'); expect(g.troops).toBeLessThanOrEqual(500); expect(s.cities[g.loc]!.owner).toBe(1); }
+    expect(s.rngState).toBe(rng); expect(checkInvariants(s)).toEqual([]);
+  });
 });
 
 describe('章节不会并行', () => {

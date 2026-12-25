@@ -25,6 +25,7 @@ export function describeEffects(s: GameState, effs: Eff[]): string {
       case 'pop': parts.push(`人口${e.v >= 0 ? '+' : ''}${e.v}`); break;
       case 'homeStat': parts.push(`首府${{ farm: '农业', commerce: '商业', wall: '城防' }[e.key]}${e.v >= 0 ? '+' : ''}${e.v}`); break;
       case 'join': parts.push(`${s.generals[e.gen]!.name}来投`); break;
+      case 'rally': parts.push(`至多 ${e.n} 员在野武将带兵来投`); break;
       case 'handOver': parts.push(`${s.generals[e.gen]!.name}${e.to === -1 ? '归来' : `送往${FACTIONS[e.to]!.name}`}`); break;
       case 'incite': parts.push('两国交兵'); break;
       case 'discord': parts.push(`${e.f >= 0 ? FACTIONS[e.f]!.name : '对方'}诸将忠诚${e.v >= 0 ? '+' : ''}${e.v}`); break;

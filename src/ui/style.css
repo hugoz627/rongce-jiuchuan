@@ -134,7 +134,7 @@ kbd { background: #11151d; border: 1px solid #5a4f38; border-bottom-width: 2px; 
 /* 立绘占满两侧，下缘没入对话框；四边羽化，融进背景 */
 .scene-port { position: absolute; top: 104px; --pw: min(37vw, calc((100vh - 170px) * 0.75)); width: var(--pw); pointer-events: none; }
 .scene-port.left { left: 5%; } .scene-port.right { right: 5%; }
-canvas.portrait.scene-img { display: block; width: var(--pw) !important; height: calc(var(--pw) * 4 / 3) !important; border: 0; border-radius: 4px; background: none; transition: filter .25s; -webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 5%, #000 78%, transparent); -webkit-mask-composite: source-in; mask-composite: intersect; }
+canvas.portrait.scene-img { display: block; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; width: var(--pw) !important; height: calc(var(--pw) * 4 / 3) !important; border: 0; border-radius: 4px; background: none; transition: filter .25s; -webkit-mask-image: linear-gradient(to right, transparent 2px, #000 9%, #000 91%, transparent calc(100% - 2px)), linear-gradient(to bottom, transparent, #000 5%, #000 78%, transparent); -webkit-mask-composite: source-in; mask-composite: intersect; }
 canvas.portrait.scene-img.dim { filter: brightness(0.56) saturate(0.7); }
 .scene-panel { position: absolute; left: 12%; right: 12%; bottom: 28px; min-height: 140px; background: rgba(14,16,24,0.93); border: 1px solid #5a4f38; border-radius: 6px; padding: 14px 22px 12px; box-shadow: 0 -6px 30px #000a; }
 .scene-name { color: var(--gold2); font-family: var(--serif); font-size: 20px; min-height: 26px; letter-spacing: 2px; }

@@ -60,6 +60,7 @@ export type Eff =
   | { k: 'scene'; id: string }
   | { k: 'leaveIf'; gen: number; below: number; else: number }
   | { k: 'join'; gen: number } // 在野或未露面的人物来投
+  | { k: 'rally'; n: number; troops: number } // 离首府最近的 n 员在野武将各带旧部来投
   | { k: 'handOver'; gen: number; to: number } // 送还/交出某人给某势力（-1 = 我方）
   | { k: 'truce'; faction: number; months: number } // -2 = 目标城主
   | { k: 'breakTruce'; faction: number }
