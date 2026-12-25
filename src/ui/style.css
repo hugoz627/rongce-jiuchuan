@@ -95,18 +95,21 @@ canvas.portrait { border: 1px solid #5a4f38; border-radius: 4px; background: #0c
 
 /* 战斗 */
 #battle { background: #07090c; }
-#battle canvas { position: absolute; left: 0; top: 56px; }
+#battle { z-index: 20; }
+#battlecanvas { position: absolute; left: 0; top: 56px; }
 #bhud-top { position: absolute; left: 0; right: 0; top: 0; height: 56px; background: linear-gradient(#222938, #171b25); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 14px; gap: 14px; }
-#bhud-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 10px; background: linear-gradient(rgba(23,27,37,0.0), #12151cee 25%); display: flex; gap: 10px; align-items: flex-end; }
-.gcard { width: 270px; background: rgba(26,31,42,0.95); border: 1px solid #4a4f5e; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+#bhud-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 10px; gap: 6px !important; background: linear-gradient(rgba(23,27,37,0.0), #12151cee 25%); display: flex; gap: 10px; align-items: flex-end; }
+.gcard { width: 236px; font-size: 12px; background: rgba(26,31,42,0.95); border: 1px solid #4a4f5e; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
 .gcard.sel { border-color: var(--gold); box-shadow: 0 0 10px #d9b45b66; }
 .gcard .gname { font-weight: bold; }
-.gcard .ords { display: flex; gap: 3px; flex-wrap: wrap; }
-.gcard .ords button { padding: 1px 6px; font-size: 12px; }
+.gcard .ords { display: flex; gap: 3px; flex-wrap: nowrap; }
+.gcard .ords button { padding: 1px 0; font-size: 11px; flex: 1; min-width: 0; white-space: nowrap; }
+.gcard .ords .skillbtn { padding: 2px 2px; }
 .skillbtn { position: relative; padding: 2px 6px; font-size: 12px; overflow: hidden; }
 .skillbtn .cdo { position: absolute; left: 0; bottom: 0; top: 0; background: #0009; pointer-events: none; }
-.bglobal { display: flex; flex-direction: column; gap: 6px; margin-left: auto; }
-.bglobal .row button { padding: 4px 9px; }
+.bglobal { display: flex; flex-direction: column; gap: 6px; margin-left: auto; width: 270px; flex-shrink: 0; }
+.bglobal .row { gap: 4px; flex-wrap: wrap; }
+.bglobal .row button { padding: 4px 6px; font-size: 12px; }
 .enemybar { position: absolute; right: 12px; top: 64px; width: 250px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
 .etag { background: rgba(20,24,34,0.8); border: 1px solid #5a3838; border-radius: 4px; padding: 3px 6px; font-size: 12px; }
 .help-grid { display: grid; grid-template-columns: 180px 1fr; gap: 6px 14px; }

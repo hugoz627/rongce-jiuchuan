@@ -162,6 +162,7 @@ export class Battle {
       const maxHp = (260 + setup.siege.wall * 3.2) * this.k;
       this.gate = { x: wx, hp: maxHp, maxHp, broken: false, attSide: (1 - ds) as 0 | 1, y: FIELD_H / 2, half: 70, flash: 0 };
     }
+    if (setup.siege) for (const g of this.groups) if (g.side === setup.siege.defenderSide) g.order = 'hold';
     for (const side of [0, 1] as const) this.fillSlots(side, true);
   }
 
@@ -658,9 +659,11 @@ export class Battle {
       if (px || py) {
         e.x += Math.max(-1.5, Math.min(1.5, px));
         e.y = Math.max(10, Math.min(FIELD_H - 10, e.y + Math.max(-1.5, Math.min(1.5, py))));
-        if (gate && !gate.broken && e.side === gate.attSide) {
-          if (gate.attSide === 0 && e.x > gate.x - 3) e.x = gate.x - 3;
-          else if (gate.attSide === 1 && e.x < gate.x + 3) e.x = gate.x + 3;
+        if (gate && !gate.broken) {
+          // 城门未破：双方都不能被挤过城墙
+          const leftSide = e.side === gate.attSide ? gate.attSide === 0 : gate.attSide === 1;
+          if (leftSide && e.x > gate.x - 3) e.x = gate.x - 3;
+          else if (!leftSide && e.x < gate.x + 3) e.x = gate.x + 3;
         }
       }
     }

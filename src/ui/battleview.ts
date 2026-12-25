@@ -32,6 +32,7 @@ export class BattleView {
   auto = false;
   selected = 0;
   sc = 1;
+  ys = 1;
   fx0 = 0;
   fy0 = 0;
   W = 1280;
@@ -117,8 +118,8 @@ export class BattleView {
     const my = this.mySide();
     for (const g of b.groups.filter((x) => x.side === my)) this.makeCard(g, bottom);
     const glob = h('div', { class: 'bglobal' },
-      h('div', { class: 'dim', style: { fontSize: '12px', textAlign: 'right' } }, '全军指令（Shift+键 = 全军）'),
-      h('div', { class: 'row' }, ...ORDERS.map(([o, name, key]) => h('button', { title: `全军${name} (Shift+${key})`, onclick: () => b.setSideOrder(my, o) }, '全军' + name))),
+      h('div', { class: 'dim', style: { fontSize: '12px', textAlign: 'right' } }, '全军指令（Shift+键）'),
+      h('div', { class: 'row' }, ...ORDERS.map(([o, name, key]) => h('button', { title: `全军${name} (Shift+${key})`, onclick: () => b.setSideOrder(my, o) }, name))),
       h('div', { class: 'row' },
         h('button', { id: 'btn-auto', class: this.opts.allowAuto ? '' : 'small', onclick: () => this.toggleAuto(), disabled: !this.opts.allowAuto, title: '自动战斗 (A)' }, '自动战斗'),
         h('button', { id: 'btn-quick', onclick: () => this.quickResolve(), disabled: !this.opts.allowAuto, title: '快速结算 (F)' }, '快速结算'),
@@ -136,7 +137,7 @@ export class BattleView {
     const hp = bar(1, 'hp');
     const mp = bar(1, 'mp');
     const ordBtns: HTMLButtonElement[] = ORDERS.map(([o, name]) => h('button', { 'data-order': o, onclick: () => { this.selected = g.idx; this.battle.setGroupOrder(g.idx, o); } }, name) as HTMLButtonElement);
-    const hordBtns: HTMLButtonElement[] = HORDERS.map(([o, name]) => h('button', { 'data-horder': o, title: '将领行动', onclick: () => { this.battle.setHeroOrder(g.idx, o); } }, name) as HTMLButtonElement);
+    const hordBtns: HTMLButtonElement[] = HORDERS.map(([o, name]) => h('button', { 'data-horder': o, title: '武将行动：' + name, onclick: () => { this.battle.setHeroOrder(g.idx, o); } }, name) as HTMLButtonElement);
     const skillBtns: HTMLButtonElement[] = gen.skills.map((sid, i) => {
       const sk = SKILLS[sid]!;
       const cdo = h('span', { class: 'cdo' });
@@ -147,12 +148,12 @@ export class BattleView {
     const u = UNITS[gen.unit]!;
     const root = h('div', { class: 'gcard', 'data-group': g.idx, onclick: () => { this.selected = g.idx; } },
       h('div', { class: 'row' },
-        portrait(gen.id, 48, fac.color),
+        portrait(gen.id, 44, fac.color),
         h('div', { class: 'grow' },
-          h('div', { class: 'gname' }, gen.name, h('span', { class: 'dim', style: { fontWeight: 'normal', marginLeft: '6px' } }, `Lv${gen.lv} ${u.name}·${FORMATIONS[gen.formation]!.name}`)),
+          h('div', { class: 'gname' }, gen.name, h('div', { class: 'dim', style: { fontWeight: 'normal', fontSize: '11px' } }, `Lv${gen.lv} ${u.name}·${FORMATIONS[gen.formation]!.name}`)),
           troops, hp, mp)),
       h('div', { class: 'ords' }, ...ordBtns),
-      h('div', { class: 'ords' }, h('span', { class: 'dim', style: { fontSize: '12px' } }, '武将：'), ...hordBtns),
+      h('div', { class: 'ords' }, ...hordBtns),
       h('div', { class: 'ords' }, ...skillBtns));
     parent.appendChild(root);
     this.cards.set(g.idx, { root, troops, hp: hp.firstChild as HTMLElement, mp: mp.firstChild as HTMLElement, skills: skillBtns, ord: ordBtns, hord: hordBtns });
@@ -210,7 +211,8 @@ export class BattleView {
     this.canvas.style.height = this.H + 'px';
     this.sc = Math.min(this.W / FIELD_W, (this.H * 0.6) / FIELD_H);
     this.fx0 = (this.W - FIELD_W * this.sc) / 2;
-    this.fy0 = this.H * 0.26;
+    this.fy0 = this.H * 0.17;
+    this.ys = Math.max(0.5, Math.min(this.sc * 1.5, (this.H - this.fy0 - 182) / FIELD_H));
     this.buildBg();
   }
 
@@ -241,7 +243,7 @@ export class BattleView {
     gr.addColorStop(0, pal[2]!); gr.addColorStop(1, pal[3]!);
     g.fillStyle = gr; g.fillRect(0, this.fy0 - 18, this.W, this.H);
     g.fillStyle = 'rgba(0,0,0,0.12)';
-    for (let i = 0; i < 9; i++) g.fillRect(0, this.fy0 + i * ((FIELD_H * this.sc) / 8), this.W, 1);
+    for (let i = 0; i < 9; i++) g.fillRect(0, this.fy0 + i * ((FIELD_H * this.ys) / 8), this.W, 1);
     // 草丛/石块
     let seed = 7;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -365,7 +367,7 @@ export class BattleView {
       for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) troops += (e.hp / e.maxHp) * b.per;
       if (g.status === 'queued') troops = g.gen.troops;
       const state = g.status === 'queued' ? '待命出战' : g.status === 'done' ? '已退出' : g.routed ? '溃败' : '';
-      c.troops.textContent = `兵 ${Math.round(troops)} / ${g.startTroops}  士气 ${Math.round(g.morale)} ${state}${g.heroDown ? ' 主将倒下' : g.heroFled ? ' 主将撤离' : ''}`;
+      c.troops.textContent = `兵${Math.round(troops)}/${g.startTroops} 气${Math.round(g.morale)} ${state}${g.heroDown ? ' 将倒' : g.heroFled ? ' 将退' : ''}`;
       const hero = g.hero;
       c.hp.style.width = hero ? Math.max(0, (hero.hp / hero.maxHp) * 100) + '%' : '0%';
       c.mp.style.width = Math.max(0, (g.mp / g.maxMp) * 100) + '%';
@@ -397,6 +399,7 @@ export class BattleView {
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (this.bg) g.drawImage(this.bg, 0, 0);
     const sc = this.sc;
+    const ys = this.ys;
     const ox = this.fx0;
     const oy = this.fy0;
     const q = this.opts.quality;
@@ -419,7 +422,7 @@ export class BattleView {
       const k = e.deadT / 0.9;
       g.globalAlpha = Math.max(0, 0.9 - k);
       const x = ox + e.x * sc;
-      const y = oy + e.y * sc + k * 4;
+      const y = oy + e.y * ys + k * 4;
       g.save(); g.translate(x, y); g.rotate((e.side === 0 ? -1 : 1) * k * 1.3);
       const w = SP_W * sc * 0.8; const hh = SP_H * sc * 0.8;
       g.drawImage(sp, -w / 2, -hh + 6 * sc, w, hh);
@@ -437,7 +440,7 @@ export class BattleView {
       const ix = e.px + (e.x - e.px) * alpha;
       const iy = e.py + (e.y - e.py) * alpha;
       const x = ox + ix * sc;
-      const y = oy + iy * sc;
+      const y = oy + iy * ys;
       const sz = e.isHero ? 1.15 : 0.9;
       const w = SP_W * sc * sz;
       const hh = SP_H * sc * sz;
@@ -475,7 +478,7 @@ export class BattleView {
     const sc = this.sc;
     const x = this.fx0 + gate.x * sc;
     const top = this.fy0 - 34;
-    const bot = this.fy0 + FIELD_H * sc + 8;
+    const bot = this.fy0 + FIELD_H * this.ys + 8;
     const frac = gate.hp / gate.maxHp;
     const w = 26;
     const defRight = b.setup.siege!.defenderSide === 1;
@@ -491,8 +494,8 @@ export class BattleView {
     g.fillStyle = '#857d6c';
     for (let y = top; y < bot; y += 22) g.fillRect(defRight ? x + w / 2 - 6 : x - w / 2 - 2, y, 8, 12);
     // 城楼
-    const gy = this.fy0 + gate.y * sc;
-    const gh = gate.half * sc * 2;
+    const gy = this.fy0 + gate.y * this.ys;
+    const gh = gate.half * this.ys * 2;
     if (!gate.broken) {
       g.fillStyle = gate.flash > 0 ? '#fff0d0' : '#5a3b20';
       g.fillRect(x - w / 2 - 4, gy - gh / 2, w + 8, gh);
@@ -516,7 +519,7 @@ export class BattleView {
   drawFx(g: CanvasRenderingContext2D, f: Fx, q: string): void {
     const sc = this.sc;
     const X = (v: number) => this.fx0 + v * sc;
-    const Y = (v: number) => this.fy0 + v * sc;
+    const Y = (v: number) => this.fy0 + v * this.ys;
     const k = f.t / f.dur;
     const a = Math.max(0, 1 - k);
     const x = X(f.x); const y = Y(f.y);
@@ -578,8 +581,8 @@ export class BattleView {
       }
       case 'heal': case 'light': case 'wind': case 'summon': case 'ultimate': {
         if (f.kind === 'ultimate') { g.globalAlpha = a * 0.25; g.fillStyle = f.color; g.fillRect(0, 0, this.W, this.H); g.globalAlpha = a; for (let i = 0; i < 3; i++) ring(x, y, (k * 700 + i * 120) % 700, 4); break; }
-        if (f.kind === 'light') { g.globalAlpha = a * 0.3; g.fillStyle = f.color; for (let i = 0; i < 12; i++) g.fillRect(this.fx0 + rnd(i) * FIELD_W * sc, this.fy0 - 20, 18, FIELD_H * sc + 30); break; }
-        if (f.kind === 'wind') { g.lineWidth = 2; for (let i = 0; i < 16; i++) { const yy = this.fy0 + rnd(i) * FIELD_H * sc; const xx = this.fx0 + ((rnd(i + 20) + k * 1.2) % 1) * FIELD_W * sc; g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx + 60, yy); g.stroke(); } break; }
+        if (f.kind === 'light') { g.globalAlpha = a * 0.3; g.fillStyle = f.color; for (let i = 0; i < 12; i++) g.fillRect(this.fx0 + rnd(i) * FIELD_W * sc, this.fy0 - 20, 18, FIELD_H * this.ys + 30); break; }
+        if (f.kind === 'wind') { g.lineWidth = 2; for (let i = 0; i < 16; i++) { const yy = this.fy0 + rnd(i) * FIELD_H * this.ys; const xx = this.fx0 + ((rnd(i + 20) + k * 1.2) % 1) * FIELD_W * sc; g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx + 60, yy); g.stroke(); } break; }
         if (f.kind === 'summon') { ring(x, y, r * 0.9 * (0.5 + k), 3); ring(x, y, r * 0.5, 2); break; }
         // heal
         glow(x, y, r, 0.25); g.lineWidth = 3; for (let i = 0; i < 9; i++) { const px = x - r + rnd(i) * r * 2; const py = y + 10 - k * 60 - rnd(i + 8) * 30; g.beginPath(); g.moveTo(px - 4, py); g.lineTo(px + 4, py); g.moveTo(px, py - 4); g.lineTo(px, py + 4); g.stroke(); }
