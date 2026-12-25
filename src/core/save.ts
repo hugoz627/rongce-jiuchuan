@@ -99,12 +99,10 @@ export function slotMeta(kv: KV, slot: string): { meta?: SaveMeta; error?: strin
 export function deleteSlot(kv: KV, slot: string): void {
   kv.removeItem(key(slot));
 }
-/** 自动存档：两个槽位轮换，防止写坏时丢失全部 */
+/** 自动存档：两个槽位轮换（覆盖较旧的一个），防止写坏时丢失全部 */
 export function autoSave(kv: KV, state: GameState): void {
-  const a = slotMeta(kv, 'auto');
-  const b = slotMeta(kv, 'auto2');
-  const target = !a || (b && a.meta && b.meta && a.meta.savedAt <= b.meta.savedAt && false) ? 'auto' : 'auto2';
-  void b;
-  writeSlot(kv, target === 'auto' && a ? 'auto2' : 'auto', state, '自动存档');
-  void target;
+  const a = slotMeta(kv, 'auto')?.meta;
+  const b = slotMeta(kv, 'auto2')?.meta;
+  const target = !a ? 'auto' : !b ? 'auto2' : a.savedAt <= b.savedAt ? 'auto' : 'auto2';
+  writeSlot(kv, target, state, '自动存档');
 }
