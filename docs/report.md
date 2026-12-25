@@ -114,8 +114,8 @@
 - 每帧“战斗逻辑 + 绘制 + HUD”耗时约 **2.8 ms**（`window.__battleCost`），说明在该 CPU 上还有很大余量；
 - 无头环境的 rAF 与真实显示器行为不同，未在真实桌面浏览器 + 独显上测量，没有该数据。
 
-## 5. 截图（docs/shots）
-标题 `01-title.png`、选势力 `02-newgame.png`、大地图 `04-map.png`、行军 `14-map-armies.png`、城池内政 `05~10-city-*.png`、武将 `11-general.png`、帮助 `12-help.png`、存档 `13-save.png`、野战 `16-battle-field.png`、攻城 `16-battle-siege.png`、技能特效 `fx-*.png`。已逐张检查并修复：战斗 HUD 被顶栏遮盖、头像画布被战斗样式拉伸、卡片文字溢出换行、单位被底部卡片遮挡等。
+## 5. 截图
+第一版截图已在返工中被新截图取代，见上文 docs/shots/rework1。
 
 ## 6. 已知不足
 - 没有在真实 GPU 桌面浏览器上测过帧率；
