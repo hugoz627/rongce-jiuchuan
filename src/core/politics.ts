@@ -1,6 +1,6 @@
 /** 势力存亡、君主继承、俘虏、统一判定。 */
 import { Ending, GameState, GeneralState } from './types';
-import { addLog, absMonth, ownerCities, factionGenerals, rngOf, saveRng } from './world';
+import { addLog, absMonth, ownerCities, factionGenerals, rngOf, saveRng, cityDistance } from './world';
 import { FACTIONS } from '../data/factions';
 import { NEIGHBORS } from '../data/map';
 import { hasHandwritten, loreOf } from '../data/lore';
@@ -124,4 +124,22 @@ export function bordersEnemy(s: GameState, cityId: number): boolean {
 export function truceActive(s: GameState, a: number, b: number): boolean {
   const t = s.factions[a]!.truce[b];
   return t !== undefined && t > absMonth(s);
+}
+
+/** 和平易主（赎买、归附）：守将撤往最近的本势力城池，城中设施与物资保留。会记入夺城记录并检查势力存亡。 */
+export function handleOwnerChange(s: GameState, cityId: number, to: number): void {
+  const c = s.cities[cityId]!;
+  const from = c.owner;
+  if (from === to) return;
+  const away = s.cities.filter((x) => x.owner === from && x.id !== cityId).sort((a, b) => cityDistance(a.id, cityId) - cityDistance(b.id, cityId))[0];
+  for (const g of s.generals) {
+    if (g.loc !== cityId || g.armyId >= 0) continue;
+    if (g.status === 'active' && g.faction === from) { if (away) g.loc = away.id; else { g.status = 'free'; g.faction = -1; g.troops = 0; } }
+    else if (g.status === 'captive' && g.captor === from) { if (g.faction === to) { g.status = 'active'; g.captor = -1; } else g.captor = to; }
+  }
+  c.owner = to;
+  c.governor = -1;
+  c.loyalty = Math.max(50, c.loyalty);
+  s.captureLog.push({ by: to, from, city: cityId, abs: s.absDay });
+  checkFactions(s);
 }

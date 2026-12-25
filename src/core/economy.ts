@@ -19,7 +19,7 @@ const fail = (msg: string): CmdResult => ({ ok: false, msg });
 const good = (msg: string): CmdResult => ({ ok: true, msg });
 
 export const COST = {
-  develop: 120, wall: 140, recruit: 0.6, search: 80, recruitGeneral: 200, train: 60, reward: 200,
+  develop: 120, reliefGold: 100, reliefFood: 400, wall: 140, recruit: 0.6, search: 80, recruitGeneral: 200, train: 60, reward: 200,
   buildBase: 700, truce: 600,
 };
 
@@ -69,6 +69,23 @@ export function cmdTax(s: GameState, cityId: number, genId: number): CmdResult {
   gainExp(s, g, 8);
   saveRng(s, rng);
   return good(`${g.name}征收赋税 ${gain} 金，民忠下降。`);
+}
+
+/** 安民：开仓济贫、平抑粮价，提升民忠 */
+export function cmdRelief(s: GameState, cityId: number, genId: number): CmdResult {
+  const a = actor(s, cityId, genId);
+  if (typeof a === 'string') return fail(a);
+  const { city, g } = a;
+  if (city.loyalty >= 100) return fail('民忠已满');
+  if (city.gold < COST.reliefGold) return fail('金钱不足');
+  if (city.food < COST.reliefFood) return fail('粮草不足');
+  city.gold -= COST.reliefGold;
+  city.food -= COST.reliefFood;
+  const gain = 4 + effZhi(s, g) * 0.05 + (city.governor === g.id ? 2 : 0);
+  city.loyalty = Math.min(100, city.loyalty + gain);
+  g.acted = true;
+  gainExp(s, g, 12);
+  return good(`${g.name}开仓安民，民忠升至 ${Math.round(city.loyalty)}。`);
 }
 
 export function cmdRecruit(s: GameState, cityId: number, genId: number): CmdResult {

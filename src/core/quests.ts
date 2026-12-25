@@ -1,41 +1,91 @@
 /** 任务引擎：主线、个人任务、军情任务。条件通过真实玩法状态判定，不存在“点一下领奖”。 */
-import { GameState, QuestState } from './types';
-import { absMonth, addLog, cityDef, generalsInCity, ownerCities, rngOf, saveRng, effWu } from './world';
-import { Cond, Eff, QUESTS, QuestDef, SCENES, SceneChoice, questDef } from '../data/quests';
+import { CityState, GameState, QuestState } from './types';
+import { absMonth, addLog, captivesIn, cityDef, cityDistance, generalsInCity, ownerCities, rngOf, saveRng, effWu } from './world';
+import { Cond, Eff, ENDINGS, Guard, QUESTS, QuestDef, R, SCENES, STORY_OF, SceneChoice, SceneDef, StatKey, TargetSel, questDef } from '../data/quests';
+import { RUMORS } from '../data/story/rumors';
 import { FACTIONS } from '../data/factions';
 import { NEIGHBORS } from '../data/map';
 import { armyTroops, dispatchArmy } from './campaign';
 import { cityDefense } from './ai';
+import { gainExp } from './generals';
+import { handleOwnerChange } from './politics';
 import { loreOf } from '../data/lore';
 import { ITEMS } from '../data/items';
 
+// ---------------- 前提判断 ----------------
+export function truceOn(s: GameState, a: number, b: number): boolean { return (s.factions[a]?.truce[b] ?? 0) > absMonth(s); }
+
+export function checkGuard(s: GameState, g: Guard): boolean {
+  const me = s.player;
+  switch (g.g) {
+    case 'alive': return !!s.factions[g.f]?.alive;
+    case 'mine': { const x = s.generals[g.gen]!; return x.status === 'active' && x.faction === me; }
+    case 'dead': return s.generals[g.gen]!.status === 'dead';
+    case 'own': return s.cities[g.city]!.owner === me;
+    case 'holds': return s.cities[g.city]!.owner === g.f;
+    case 'scenario': return s.scenarioId === g.id;
+    case 'flag': return g.v === undefined ? !!s.story[g.name] : s.story[g.name] === g.v;
+    case 'truce': return truceOn(s, me, g.f);
+    case 'not': return !checkGuard(s, g.x);
+  }
+}
+const allGuards = (s: GameState, gs: Guard[] | undefined) => (gs ?? []).every((g) => checkGuard(s, g));
 
 // ---------------- 条件判定 ----------------
 export interface CondView { text: string; ok: boolean; cur: number; need: number }
 
+const STAT_NAME = { farm: '农业', commerce: '商业', wall: '城防', loyalty: '民忠' } as const;
+const FAC_NAME = { barracks: '兵营', stable: '马厩', forge: '工坊', academy: '书院' } as const;
+
 function cityOf(q: QuestState, c: number): number { return c < 0 ? (q.params.city ?? -1) : c; }
-function factionOf(s: GameState, q: QuestState, f: number): number { return f === -2 ? s.cities[q.params.city ?? 0]!.owner : f; }
+function factionOf(s: GameState, q: QuestState, f: number): number { return f === -2 ? (q.params.foe ?? s.cities[q.params.city ?? 0]!.owner) : f; }
 export function playerCities(s: GameState) { return ownerCities(s, s.player); }
+
+const myGens = (s: GameState) => s.generals.filter((g) => g.status === 'active' && g.faction === s.player);
+export function totalTroops(s: GameState): number { return myGens(s).reduce((a, g) => a + g.troops, 0) + playerCities(s).reduce((a, c) => a + c.reserve, 0); }
+const sumStat = (s: GameState, k: StatKey | 'food' | 'gold' | 'pop') => playerCities(s).reduce((a, c) => a + c[k], 0);
+const n0 = (v: number) => Math.round(v).toLocaleString('zh-CN');
 
 export function evalCond(s: GameState, q: QuestState, c: Cond): CondView {
   const me = s.player;
   const mk = (ok: boolean, cur: number, need: number, text: string): CondView => ({ ok, cur, need, text });
+  /** 总量型目标：gain 时以任务开始时的数值为基线 */
+  const total = (name: string, cur: number, v: number, base: number | undefined, gain?: boolean) => {
+    if (!gain) return mk(cur >= v, cur, v, `${name} ${n0(cur)}/${n0(v)}`);
+    const d = cur - (base ?? 0);
+    return mk(d >= v, Math.max(0, d), v, `${name}较受命时增加 ${n0(Math.max(0, d))}/${n0(v)}`);
+  };
   switch (c.t) {
     case 'own': { const id = cityOf(q, c.city); const ok = id >= 0 && s.cities[id]!.owner === me; return mk(ok, ok ? 1 : 0, 1, `占有${id >= 0 ? cityDef(id).name : '目标城池'}`); }
-    case 'cities': { const n = playerCities(s).length; return mk(n >= c.n, n, c.n, `占有城池 ${n}/${c.n}`); }
+    case 'cities': { const need = Math.min(s.cities.length, Math.max(c.n, c.plus ? (q.base.cities ?? 0) + c.plus : 0)); const n = playerCities(s).length; return mk(n >= need, n, need, `占有城池 ${n}/${need}`); }
     case 'citiesGain': { const need = (q.base.cities ?? 0) + c.n; const n = playerCities(s).length; return mk(n >= need, n, need, `城池增至 ${need} 座（现有 ${n}）`); }
-    case 'food': case 'gold': { const v = playerCities(s).reduce((a, x) => a + x[c.t], 0); return mk(v >= c.v, v, c.v, `全国${c.t === 'food' ? '粮储' : '金钱'} ${Math.round(v)}/${c.v}`); }
-    case 'stat': { const id = cityOf(q, c.city); const v = id >= 0 ? s.cities[id]![c.key] : 0; const nm = { farm: '农业', commerce: '商业', wall: '城防', loyalty: '民忠' }[c.key]; return mk(v >= c.v && s.cities[id]?.owner === me, Math.round(v), c.v, `${cityDef(id).name}${nm} ${Math.round(v)}/${c.v}`); }
-    case 'citiesStat': { const n = playerCities(s).filter((x) => x[c.key] >= c.v).length; const nm = { farm: '农业', commerce: '商业', wall: '城防' }[c.key]; return mk(n >= c.n, n, c.n, `${nm}≥${c.v} 的城池 ${n}/${c.n}`); }
+    case 'ownSet': { const n = c.cities.filter((x) => s.cities[x]!.owner === me).length; return mk(n >= c.n, n, c.n, `占有${c.name} ${n}/${c.n}`); }
+    case 'food': return total('全国粮储', sumStat(s, 'food'), c.v, q.base.food, c.gain);
+    case 'gold': return total('全国金钱', sumStat(s, 'gold'), c.v, q.base.gold, c.gain);
+    case 'pop': return total('全国人口', sumStat(s, 'pop'), c.v, q.base.pop, c.gain);
+    case 'troops': return total('全军兵力', totalTroops(s), c.v, q.base.troops, c.gain);
+    case 'sum': return total(`全国${STAT_NAME[c.key]}总和`, sumStat(s, c.key), c.v, q.base['sum_' + c.key], c.gain);
+    case 'stat': { const id = cityOf(q, c.city); const v = id >= 0 ? s.cities[id]![c.key] : 0; return mk(v >= c.v && s.cities[id]?.owner === me, Math.round(v), c.v, `${id >= 0 ? cityDef(id).name : '目标城池'}${STAT_NAME[c.key]} ${Math.round(v)}/${c.v}`); }
+    case 'citiesStat': { const n = playerCities(s).filter((x) => x[c.key] >= c.v).length; return mk(n >= c.n, n, c.n, `${STAT_NAME[c.key]}≥${c.v} 的城池 ${n}/${c.n}`); }
     case 'allLoyalty': { const cs = playerCities(s); const v = cs.length ? Math.min(...cs.map((x) => x.loyalty)) : 0; return mk(cs.length > 0 && v >= c.v, Math.round(v), c.v, `各城最低民忠 ${Math.round(v)}/${c.v}`); }
-    case 'troopsAt': { const id = cityOf(q, c.city); const v = id >= 0 ? generalsInCity(s, id, me).reduce((a, g) => a + g.troops, 0) + s.cities[id]!.reserve : 0; return mk(v >= c.v, v, c.v, `${cityDef(id).name}驻军 ${v}/${c.v}`); }
-    case 'recruited': { const g = s.generals[c.gen]!; const ok = g.status === 'active' && g.faction === me; return mk(ok, ok ? 1 : 0, 1, `${g.name}加入我方`); }
+    case 'troopsAt': { const id = cityOf(q, c.city); const v = id >= 0 && s.cities[id]!.owner === me ? generalsInCity(s, id, me).reduce((a, g) => a + g.troops, 0) + s.cities[id]!.reserve : 0; return mk(v >= c.v, v, c.v, `${id >= 0 ? cityDef(id).name : '目标城池'}驻军 ${v}/${c.v}`); }
+    case 'recruited': { const g = s.generals[c.gen]!; const ok = g.status === 'active' && g.faction === me; return mk(ok, ok ? 1 : 0, 1, `${g.name}在我帐下`); }
+    case 'gensGain': { const n = Math.max(0, myGens(s).length - (q.base.gens ?? 0)); return mk(n >= c.n, n, c.n, `新增武将 ${n}/${c.n}`); }
+    case 'level': { const g = s.generals[c.gen]!; return mk(g.lv >= c.v, g.lv, c.v, `${g.name}等级 ${g.lv}/${c.v}`); }
     case 'kills': { const g = s.generals[c.gen]!; const v = g.kills - (q.base['kills' + c.gen] ?? 0); return mk(v >= c.n, v, c.n, `${g.name}累计击破 ${v}/${c.n}`); }
-    case 'captured': { const v = s.captureLog.slice(q.base.cap ?? 0).filter((x) => x.by === me && (c.from < 0 || x.from === c.from)).length; return mk(v >= c.n, v, c.n, `从${c.from >= 0 ? FACTIONS[c.from]!.name : '敌方'}夺城 ${v}/${c.n}`); }
-    case 'truceWith': { const f = factionOf(s, q, c.faction); const t = s.factions[me]!.truce[f]; const ok = t !== undefined && t > absMonth(s); return mk(ok, ok ? 1 : 0, 1, `与${FACTIONS[f]!.name}缔结停战`); }
-    case 'govStat': { const g = s.generals[c.gen]!; let best = -1; for (const x of s.cities) if (x.governor === c.gen && x.owner === me) best = Math.max(best, x[c.key]); const nm = { wall: '城防', farm: '农业', commerce: '商业' }[c.key]; return mk(best >= c.v, Math.max(0, Math.round(best)), c.v, `${g.name}任太守之城${nm} ${Math.max(0, Math.round(best))}/${c.v}`); }
-    case 'delivered': { const id = cityOf(q, c.city); const recs = s.deliveries.filter((d) => d.abs >= q.startAbs && d.faction === me && d.city === id); const f = recs.reduce((a, d) => a + d.food, 0); const go = recs.reduce((a, d) => a + d.gold, 0); const needF = c.food ?? 0; const needG = c.gold ?? 0; return mk(f >= needF && go >= needG, needF ? f : go, needF || needG, `向${cityDef(id).name}运入${needF ? `粮 ${f}/${needF}` : `金 ${go}/${needG}`}`); }
-    case 'noThreat': { const id = cityOf(q, c.city); const threat = s.armies.some((a) => a.faction !== me && a.path[a.path.length - 1] === id && a.kind === 'attack'); const ok = !threat && s.absDay - q.startAbs >= c.afterDays; return mk(ok, ok ? 1 : 0, 1, `${cityDef(id).name}不再受敌军威胁`); }
+    case 'killsAll': { const v = s.generals.reduce((a, g) => a + (g.faction === me ? Math.max(0, g.kills - (q.base['kills' + g.id] ?? g.kills)) : 0), 0); return mk(v >= c.n, v, c.n, `全军累计击破 ${n0(v)}/${n0(c.n)}`); }
+    case 'captured': { const f = c.from === -2 ? factionOf(s, q, -2) : c.from; const v = s.captureLog.filter((x) => x.abs >= q.startAbs && x.by === me && (f < 0 || x.from === f)).length; return mk(v >= c.n, v, c.n, `从${f >= 0 ? FACTIONS[f]!.name : '敌方'}夺城 ${v}/${c.n}`); }
+    case 'fallen': { const f = c.f === -2 ? factionOf(s, q, -2) : c.f; const gone = !s.factions[f]!.alive; const v = gone ? c.n : s.captureLog.filter((x) => x.abs >= q.startAbs && x.from === f).length; return mk(v >= c.n, v, c.n, gone ? `${FACTIONS[f]!.name}已亡` : `${FACTIONS[f]!.name}失城 ${v}/${c.n}（不论谁取）`); }
+    case 'othersWar': { const v = s.captureLog.filter((x) => x.abs >= q.startAbs && x.by !== me && x.from !== me).length; return mk(v >= c.n, v, c.n, `他国之间易手城池 ${v}/${c.n}`); }
+    case 'captives': { const v = playerCities(s).reduce((a, x) => a + captivesIn(s, x.id).filter((g) => g.captor === me).length, 0); return mk(v >= c.n, v, c.n, `在押俘虏 ${v}/${c.n}`); }
+    case 'truceWith': { const f = factionOf(s, q, c.faction); if (f === me || !s.factions[f]!.alive) return mk(true, 1, 1, f === me ? '该城已归我' : `${FACTIONS[f]!.name}已不复存在`); const ok = truceOn(s, me, f); return mk(ok, ok ? 1 : 0, 1, `与${FACTIONS[f]!.name}缔结停战`); }
+    case 'truces': { const others = s.factions.filter((f) => f.alive && f.id !== me); const need = Math.min(c.n, others.length); const n = others.filter((f) => truceOn(s, me, f.id)).length; return mk(n >= need, n, need, `同时与 ${need} 家停战（现有 ${n}）`); }
+    case 'govStat': { const g = s.generals[c.gen]!; let best = -1; for (const x of s.cities) if (x.governor === c.gen && x.owner === me) best = Math.max(best, x[c.key]); return mk(best >= c.v, Math.max(0, Math.round(best)), c.v, `${g.name}任太守之城${STAT_NAME[c.key]} ${Math.max(0, Math.round(best))}/${c.v}`); }
+    case 'genAt': { const g = s.generals[c.gen]!; const id = cityOf(q, c.city); const ok = g.status === 'active' && g.faction === me && g.loc === id && s.cities[id]?.owner === me; return mk(ok, ok ? 1 : 0, 1, `${g.name}抵达${id >= 0 ? cityDef(id).name : '目标城池'}`); }
+    case 'together': { const x = s.generals[c.a]!; const y = s.generals[c.b]!; const mine = [x, y].every((g) => g.status === 'active' && g.faction === me); const ok = mine && ((x.armyId >= 0 && x.armyId === y.armyId) || (x.loc >= 0 && x.loc === y.loc)); return mk(ok, ok ? 1 : 0, 1, `${x.name}与${y.name}同城或同军`); }
+    case 'fac': { const n = playerCities(s).filter((x) => x.fac[c.kind] >= c.lv).length; return mk(n >= c.n, n, c.n, `${FAC_NAME[c.kind]}达 ${c.lv} 级的城池 ${n}/${c.n}`); }
+    case 'delivered': { const id = cityOf(q, c.city); const recs = s.deliveries.filter((d) => d.abs >= q.startAbs && d.faction === me && d.city === id); const f = recs.reduce((a, d) => a + d.food, 0); const go = recs.reduce((a, d) => a + d.gold, 0); const needF = c.food ?? 0; const needG = c.gold ?? 0; return mk(f >= needF && go >= needG, needF ? f : go, needF || needG, `向${id >= 0 ? cityDef(id).name : '目标城池'}运入${needF ? `粮 ${f}/${needF}` : ''}${needF && needG ? '、' : ''}${needG ? `金 ${go}/${needG}` : ''}`); }
+    case 'noThreat': { const id = cityOf(q, c.city); const threat = s.armies.some((a) => a.faction !== me && a.path[a.path.length - 1] === id && a.kind === 'attack'); const ok = !threat && s.absDay - q.startAbs >= c.afterDays; return mk(ok, ok ? 1 : 0, 1, `${id >= 0 ? cityDef(id).name : '目标城池'}不再受敌军威胁`); }
     case 'armyGone': { const gone = !s.armies.some((a) => a.id === q.params.army); const delivered = s.deliveries.some((d) => d.army === q.params.army); return mk(gone && !delivered, gone && !delivered ? 1 : 0, 1, '在运粮队抵达前将其击溃'); }
   }
 }
@@ -61,91 +111,218 @@ function homeCity(s: GameState) {
 
 export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
   const me = s.player;
+  const mine = (id: number) => { const g = s.generals[id]!; return g.status === 'active' && g.faction === me ? g : null; };
+  const target = () => (ctx.city !== undefined ? s.cities[ctx.city] : undefined);
+  const fac = (f: number) => (f === -2 ? ctx.foe ?? target()?.owner ?? -1 : f);
   for (const e of effs) {
     switch (e.k) {
-      case 'gold': case 'food': { const c = homeCity(s); if (c) c[e.k] = Math.max(0, c[e.k] + e.v); break; }
-      case 'exp': { const g = s.generals[e.gen]!; if (g.status === 'active' && g.faction === me) { g.exp += e.v; } break; }
-      case 'loyalty': { const g = s.generals[e.gen]!; if (g.status === 'active' && g.faction === me) g.loyalty = Math.max(0, Math.min(100, g.loyalty + e.v)); break; }
-      case 'allLoyalty': for (const g of s.generals) if (g.status === 'active' && g.faction === me) g.loyalty = Math.max(0, Math.min(100, g.loyalty + e.v)); break;
+      case 'gold': case 'food': case 'reserve': case 'pop': {
+        // 支出若超过首府所存，依次从其他城池凑足；收入归首府
+        const home = homeCity(s);
+        if (!home) break;
+        if (e.v >= 0) { home[e.k] += e.v; break; }
+        let left = -e.v;
+        for (const c of [home, ...playerCities(s).filter((x) => x.id !== home.id)]) { const t = Math.min(left, c[e.k]); c[e.k] -= t; left -= t; if (left <= 0) break; }
+        break;
+      }
+      case 'exp': { const g = mine(e.gen); if (g) gainExp(s, g, e.v); break; }
+      case 'loyalty': { const g = mine(e.gen); if (g) g.loyalty = Math.max(0, Math.min(100, g.loyalty + e.v)); break; }
+      case 'allLoyalty': for (const g of myGens(s)) g.loyalty = Math.max(0, Math.min(100, g.loyalty + e.v)); break;
       case 'cityLoyalty': for (const c of playerCities(s)) c.loyalty = Math.max(5, Math.min(100, c.loyalty + e.v)); break;
+      case 'homeStat': { const c = homeCity(s); if (c) c[e.key] = Math.max(0, Math.min(1000, c[e.key] + e.v)); break; }
       case 'item': {
         const loc = s.itemLoc[e.id]!;
         if (loc.t === 'x' || loc.t === 'c') { s.factions[me]!.stash.push(e.id); s.itemLoc[e.id] = { t: 's', id: me }; addLog(s, `获得宝物「${itemName(e.id)}」。`, 'good', me); }
-        else if (loc.t === 's' && loc.id === me) { /* 已在库中 */ }
-        else { const c = homeCity(s); if (c) c.gold += 1500; addLog(s, '宝物已被他人持有，改以 1500 金作为酬谢。', 'info', me); }
+        else if ((loc.t === 's' && loc.id === me) || (loc.t === 'g' && mine(loc.id))) { /* 已在我方手中 */ }
+        else { const c = homeCity(s); if (c) c.gold += 1500; addLog(s, `「${itemName(e.id)}」已为他人所有，改以 1500 金酬谢。`, 'info', me); }
         break;
       }
       case 'flag': s.story[e.name] = e.v ?? 1; break;
-      case 'start': startQuest(s, e.quest, ctx); break;
+      case 'start': startQuest(s, e.quest, {}); break;
       case 'scene': s.pendingScenes.push({ id: e.id, ctx: { ...ctx } }); break;
       case 'leaveIf': {
-        const g = s.generals[e.gen]!;
-        if (g.status !== 'active' || g.faction !== me) break;
-        if (g.loyalty < e.below) {
-          g.faction = -1; g.status = 'free'; g.troops = 0;
+        const g = mine(e.gen);
+        if (!g) break;
+        const isRuler = s.factions[me]!.ruler === g.id;
+        if (g.loyalty < e.below && !isRuler) {
+          const at = g.loc >= 0 ? g.loc : homeCity(s)?.id ?? 0;
+          for (const a of s.armies) a.generals = a.generals.filter((x) => x !== g.id);
+          s.armies = s.armies.filter((a) => a.generals.length > 0);
+          g.faction = -1; g.status = 'free'; g.troops = 0; g.armyId = -1; g.loc = at;
           for (const c of s.cities) if (c.governor === g.id) c.governor = -1;
-          addLog(s, `${g.name}心意已决，辞别而去。「${loreOf(g.id).lines.fall}」`, 'bad', me, g.loc);
+          addLog(s, `${g.name}心意已决，辞别而去。`, 'bad', me, at);
         } else { g.loyalty = Math.max(0, g.loyalty + e.else); addLog(s, `${g.name}虽不赞同，仍选择留下（忠诚下降）。`, 'info', me); }
         break;
       }
-      case 'truce': { const until = absMonth(s) + e.months; s.factions[me]!.truce[e.faction] = until; s.factions[e.faction]!.truce[me] = until; addLog(s, `与${FACTIONS[e.faction]!.name}缔结停战（${e.months} 个月）。`, 'event', me); break; }
+      case 'join': {
+        const g = s.generals[e.gen]!;
+        const c = homeCity(s);
+        if (!c || (g.status !== 'free' && g.status !== 'hidden')) break;
+        g.status = 'active'; g.faction = me; g.loc = c.id; g.armyId = -1; g.captor = -1; g.loyalty = Math.max(75, g.loyalty);
+        addLog(s, `${g.name}前来投效。`, 'good', me, c.id);
+        break;
+      }
+      case 'handOver': {
+        const g = s.generals[e.gen]!;
+        const to = e.to === -1 ? me : e.to;
+        const c = to === me ? homeCity(s) : ownerCities(s, to)[0];
+        if (!c || !s.factions[to]!.alive || g.status === 'dead' || g.status === 'unborn' || (g.status === 'active' && g.faction === to) || s.factions.some((f) => f.alive && f.ruler === g.id)) break;
+        for (const a of s.armies) a.generals = a.generals.filter((x) => x !== g.id);
+        s.armies = s.armies.filter((a) => a.generals.length > 0);
+        for (const x of s.cities) if (x.governor === g.id) x.governor = -1;
+        g.status = 'active'; g.faction = to; g.loc = c.id; g.armyId = -1; g.captor = -1; g.troops = 0; g.loyalty = Math.max(80, g.loyalty);
+        addLog(s, `${g.name}被送往${FACTIONS[to]!.name}。`, 'event', me, c.id);
+        break;
+      }
+      case 'truce': {
+        const f = fac(e.faction);
+        if (f < 0 || f === me || !s.factions[f]?.alive) break;
+        const until = Math.max(absMonth(s) + e.months, s.factions[me]!.truce[f] ?? 0);
+        s.factions[me]!.truce[f] = until; s.factions[f]!.truce[me] = until;
+        addLog(s, `与${FACTIONS[f]!.name}缔结停战（${e.months} 个月）。`, 'event', me);
+        break;
+      }
+      case 'breakTruce': { const f = fac(e.faction); if (f >= 0 && f !== me && s.factions[f]) { s.factions[me]!.truce[f] = 0; s.factions[f]!.truce[me] = 0; } break; }
       case 'warparty': warparty(s, e.from, ctx); break;
-      case 'ending': { s.story.ending = { people: 1, power: 2, unfulfilled: 3 }[e.id] ?? 0; addLog(s, `【结局】${{ people: '与民休息', power: '霸业', unfulfilled: '遗令成空' }[e.id] ?? e.id}。`, 'event', me); break; }
+      case 'incite': incite(s, e.a, e.b, ctx); break;
+      case 'discord': { const f = fac(e.f); for (const g of s.generals) if (g.status === 'active' && g.faction === f && s.factions[f]!.ruler !== g.id) g.loyalty = Math.max(0, Math.min(100, g.loyalty + e.v)); break; }
+      case 'sap': { const c = target(); if (c && c.owner !== me) { c.food = Math.floor(c.food * (1 - e.food)); c.reserve = Math.floor(c.reserve * (1 - e.reserve)); addLog(s, `${cityDef(c.id).name}夜中起火，粮草与军心俱乱。`, 'war', me, c.id); } break; }
+      case 'buyCity': {
+        const c = target();
+        if (!c || c.owner === me) break;
+        if (sumStat(s, 'gold') < e.price) { addLog(s, '金钱不足，赎城之议作罢。', 'bad', me); break; }
+        applyEffects(s, [{ k: 'gold', v: -e.price }], ctx);
+        const old = c.owner;
+        s.cities.filter((x) => x.owner === old && x.id !== c.id).sort((a, b) => cityDistance(a.id, c.id) - cityDistance(b.id, c.id)).slice(0, 1).forEach((x) => { x.gold += e.price; });
+        handleOwnerChange(s, c.id, me);
+        addLog(s, `以 ${e.price} 金赎得${cityDef(c.id).name}，${FACTIONS[old]!.name}守军撤出。`, 'event', me, c.id);
+        break;
+      }
+      case 'ending': { const d = ENDINGS[e.id]; s.story.ending = d?.code ?? 0; s.story['end_' + e.id] = 1; addLog(s, `【结局】${STORY_OF[me]?.name ? `《${STORY_OF[me]!.name}》` : ''}${d?.name ?? e.id}。`, 'event', me); break; }
     }
   }
 }
 const itemName = (id: number) => ITEMS[id]?.name ?? `宝物#${id}`;
 
-/** 故事兵：让指定势力真实地派一支军队攻向我方最近的城池（会触发真实战斗，受 AI 与局势影响） */
-function warparty(s: GameState, from: number, ctx: Ctx): void {
-  const me = s.player;
-  const mine = playerCities(s);
-  if (!s.factions[from]?.alive || !mine.length) { ctx.city = mine[0]?.id ?? 0; return; }
+/** 令某势力真实地派兵攻向指定势力最近的城池。返回部队与目标。 */
+function storyArmy(s: GameState, from: number, to: number): { army: number; city: number } | null {
   let best: { a: number; b: number; d: number } | null = null;
+  const theirs = ownerCities(s, to);
   for (const a of ownerCities(s, from)) {
     if (generalsInCity(s, a.id, from).length === 0) continue;
-    for (const b of mine) { const d = Math.hypot(cityDef(a.id).x - cityDef(b.id).x, cityDef(a.id).y - cityDef(b.id).y); if (!best || d < best.d) best = { a: a.id, b: b.id, d }; }
+    for (const b of theirs) { const d = cityDistance(a.id, b.id); if (!best || d < best.d) best = { a: a.id, b: b.id, d }; }
   }
-  if (!best) { ctx.city = mine[0]!.id; return; }
-  ctx.city = best.b;
+  if (!best) return null;
   const gens = generalsInCity(s, best.a, from).sort((x, y) => effWu(s, y) - effWu(s, x)).slice(0, 4);
-  const city = s.cities[best.a]!;
-  city.food += 6000;
+  s.cities[best.a]!.food += 6000;
   for (const g of gens) g.troops = Math.max(g.troops, 900);
-  s.factions[from]!.truce[me] = 0; s.factions[me]!.truce[from] = 0;
+  s.factions[from]!.truce[to] = 0; s.factions[to]!.truce[from] = 0;
   const r = dispatchArmy(s, best.a, gens.map((g) => g.id), best.b);
-  if (r.ok && r.army) {
-    ctx.army = r.army.id;
-    addLog(s, `${FACTIONS[from]!.name}的大军自${cityDef(best.a).name}出发，兵锋直指${cityDef(best.b).name}！`, 'war', from, best.b);
+  if (!r.ok || !r.army) return null;
+  addLog(s, `${FACTIONS[from]!.name}的兵马自${cityDef(best.a).name}出发，直指${cityDef(best.b).name}！`, 'war', from, best.b);
+  return { army: r.army.id, city: best.b };
+}
+
+function nearestFoe(s: GameState): number {
+  const home = homeCity(s);
+  if (!home) return -1;
+  const c = s.cities.filter((x) => x.owner !== s.player && generalsInCity(s, x.id, x.owner).length > 0).sort((a, b) => cityDistance(a.id, home.id) - cityDistance(b.id, home.id))[0];
+  return c ? c.owner : -1;
+}
+
+/** 故事兵：让指定势力（-2 或已亡时取最近的邻国）来犯，结果取决于真实战斗 */
+function warparty(s: GameState, from: number, ctx: Ctx): void {
+  const mine = playerCities(s);
+  let f = from;
+  if (f < 0 || f === s.player || !s.factions[f]?.alive) f = nearestFoe(s);
+  ctx.city = homeCity(s)?.id ?? mine[0]?.id ?? 0;
+  if (f < 0 || !mine.length) return;
+  ctx.foe = f;
+  const r = storyArmy(s, f, s.player);
+  if (r) { ctx.city = r.city; ctx.army = r.army; }
+}
+
+/** 离间：a 出兵攻 b。a/b 不可用时，另择一对相邻的他国。 */
+function incite(s: GameState, a: number, b: number, ctx: Ctx): void {
+  const me = s.player;
+  const ok = (f: number) => f >= 0 && f !== me && !!s.factions[f]?.alive;
+  const pairs: Array<[number, number]> = [];
+  if (ok(a) && ok(b) && a !== b) pairs.push([a, b]);
+  const score = new Map<string, number>();
+  for (const c of s.cities) for (const n of NEIGHBORS[c.id]!) { const o = s.cities[n]!.owner; if (c.owner !== o && ok(c.owner) && ok(o)) { const pref = (c.owner === a || o === b ? 2 : 0) + (c.owner === b || o === a ? 1 : 0); score.set(c.owner + ',' + o, pref); } }
+  for (const [k] of [...score.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))) { const [x, y] = k.split(',').map(Number); pairs.push([x!, y!]); }
+  for (const [x, y] of pairs) {
+    const r = storyArmy(s, x, y);
+    if (r) { ctx.fa = x; ctx.fb = y; ctx.inciteCity = r.city; return; }
   }
 }
 
 // ---------------- 启动与结算 ----------------
-export function startQuest(s: GameState, defId: string, ctx: Ctx = {}): QuestState | null {
+export function pickTarget(s: GameState, t: TargetSel): number {
+  const me = s.player;
+  const home = homeCity(s)?.id ?? 0;
+  const near = (a: CityState, b: CityState) => cityDistance(a.id, home) - cityDistance(b.id, home);
+  const mine = playerCities(s);
+  const foes = s.cities.filter((c) => c.owner !== me);
+  switch (t.mode) {
+    case 'enemy': {
+      const pref = (t.prefer ?? []).find((c) => s.cities[c]!.owner !== me && (t.f === undefined || s.cities[c]!.owner === t.f || !s.factions[t.f]!.alive));
+      if (pref !== undefined) return pref;
+      if (t.f !== undefined) { const c = foes.filter((x) => x.owner === t.f).sort(near)[0]; if (c) return c.id; }
+      return [...foes].sort(near)[0]?.id ?? home;
+    }
+    case 'weakEnemy': {
+      const adj = foes.filter((c) => NEIGHBORS[c.id]!.some((n) => s.cities[n]!.owner === me));
+      return (adj.length ? adj : foes).sort((a, b) => cityDefense(s, a) - cityDefense(s, b))[0]?.id ?? home;
+    }
+    case 'own': return (t.prefer ?? []).find((c) => s.cities[c]!.owner === me) ?? home;
+    case 'ownFar': return [...mine].filter((c) => c.id !== home).sort((a, b) => near(b, a))[0]?.id ?? home;
+  }
+}
+
+const facName = (f: number | undefined) => (f !== undefined && f >= 0 ? FACTIONS[f]!.name : '敌国');
+export function fillText(t: string, p: Ctx): string {
+  return t.replace(/\{city\}/g, p.city !== undefined ? cityDef(p.city).name : '边城').replace(/\{foe\}/g, facName(p.foe)).replace(/\{fa\}/g, facName(p.fa)).replace(/\{fb\}/g, facName(p.fb));
+}
+
+export function startQuest(s: GameState, defId: string, ctx: Ctx = {}, depth = 0): QuestState | null {
   const d = questDef(defId);
   if (!d) return null;
+  const rd = depth < 4 ? d.redirect?.find((r) => allGuards(s, r.when)) : undefined;
+  if (rd) return startQuest(s, rd.quest, ctx, depth + 1);
   if (s.quests.some((q) => q.def === defId && q.status === 'active')) return null;
-  const params = { ...ctx };
+  const params: Ctx = { ...ctx };
+  if (d.target) params.city = pickTarget(s, d.target);
   if (params.city === undefined && d.city !== undefined) params.city = d.city;
+  if (params.foe === undefined && params.city !== undefined && s.cities[params.city]!.owner !== s.player) params.foe = s.cities[params.city]!.owner;
+  // 受命时的效果（来犯之敌、离间等）先行结算，任务参数取其结果
+  if (d.onStart) applyEffects(s, d.onStart.filter((e) => e.k !== 'scene'), params);
+  const base: Record<string, number> = {
+    cities: playerCities(s).length, cap: s.captureLog.length, food: sumStat(s, 'food'), gold: sumStat(s, 'gold'), pop: sumStat(s, 'pop'), troops: totalTroops(s), gens: myGens(s).length,
+    sum_farm: sumStat(s, 'farm'), sum_commerce: sumStat(s, 'commerce'), sum_wall: sumStat(s, 'wall'),
+  };
+  for (const g of s.generals) base['kills' + g.id] = g.kills;
   const q: QuestState = {
     id: defId + '#' + s.quests.length, def: defId, layer: d.layer, status: 'active', startAbs: s.absDay, deadlineAbs: d.days > 0 ? s.absDay + d.days : 0, endAbs: 0, params,
-    base: { cities: playerCities(s).length, cap: s.captureLog.length }, title: d.title, desc: d.desc.replace('{city}', params.city !== undefined ? cityDef(params.city).name : '边城'),
+    base, title: fillText(d.title, params), desc: fillText(d.desc, params),
   };
-  for (const g of s.generals) q.base['kills' + g.id] = g.kills;
   s.quests.push(q);
-  addLog(s, `【任务】${d.title}`, 'event', s.player);
-  // 目标已达成的情况（例如目标城池已归我）立刻判定
-  if (d.onStart) applyEffects(s, d.onStart, params);
+  addLog(s, `【任务】${q.title}`, 'event', s.player);
+  if (d.onStart) applyEffects(s, d.onStart.filter((e) => e.k === 'scene'), params);
   return q;
 }
 
 function finish(s: GameState, q: QuestState, ok: boolean, def?: QuestDef): void {
   q.status = ok ? 'done' : 'failed';
   q.endAbs = s.absDay;
-  q.result = ok ? def?.doneText ?? q.result : def?.failText ?? q.result;
+  const rt = ok ? def?.doneText : def?.failText;
+  if (rt) q.result = fillText(rt, q.params);
   addLog(s, `【任务${ok ? '完成' : '失败'}】${q.title}${q.result ? '：' + q.result : ''}`, ok ? 'good' : 'bad', s.player);
   if (def) applyEffects(s, ok ? def.onDone : def.onFail, q.params);
 }
+
+/** 最早结算日：新写的主线章节默认至少经过两个月（见 mkQuest），避免章节刚开始便结束 */
+export const minDaysOf = (d: QuestDef): number => d.minDays ?? 0;
 
 export function tickQuests(s: GameState): void {
   for (const q of s.quests) {
@@ -159,8 +336,9 @@ export function tickQuests(s: GameState): void {
         if (clear || s.absDay >= q.deadlineAbs) { finish(s, q, true, d); continue; }
         continue;
       }
+      if (d.keep) { if (s.absDay >= q.deadlineAbs) finish(s, q, d.objectives.every((c) => evalCond(s, q, c).ok), d); continue; }
       const okAll = d.objectives.every((c) => evalCond(s, q, c).ok) || (d.alt?.some((c) => evalCond(s, q, c).ok) ?? false);
-      if (okAll) { finish(s, q, true, d); continue; }
+      if (okAll && s.absDay - q.startAbs >= minDaysOf(d)) { finish(s, q, true, d); continue; }
       if (q.deadlineAbs && s.absDay >= q.deadlineAbs) finish(s, q, false, d);
       continue;
     }
@@ -169,38 +347,70 @@ export function tickQuests(s: GameState): void {
 }
 
 // ---------------- 剧情场景 ----------------
-export function sceneOf(id: string) { return SCENES[id]; }
-export function finishScene(s: GameState, id: string, choiceId: string | null, ctx: Ctx): SceneChoice | null {
-  const sc = SCENES[id];
+export interface SceneView { id: string; title: string; banner?: string; lines: Array<{ who: number; text: string }>; choices: SceneChoice[]; def: SceneDef }
+
+/** 旁白点名的写法：{@编号?在帐下时的文字|已离开时的文字} */
+const presence = (s: GameState, t: string) => t.replace(/\{@(\d+)\?([^|}]*)\|([^}]*)\}/g, (_, id, a, b) => (checkGuard(s, { g: 'mine', gen: Number(id) }) ? a : b));
+
+/** 按当前局势确定实际演出的场景：改道、台词与选项的取舍、发言人是否仍在帐中 */
+export function resolveScene(s: GameState, id: string, ctx: Ctx = {}): SceneView | null {
+  let sc = SCENES[id];
+  for (let i = 0; sc && i < 6; i++) { const a = sc.alt?.find((x) => allGuards(s, x.when)); if (!a) break; sc = SCENES[a.id]; }
   if (!sc) return null;
-  if (sc.choices && sc.choices.length) {
-    const ch = sc.choices.find((c) => c.id === choiceId) ?? sc.choices[0]!;
-    addLog(s, `【抉择】${sc.title}：${ch.label}`, 'event', s.player);
+  const me = s.player;
+  const ruler = s.factions[me]!.ruler;
+  const founder = FACTIONS[me]!.ruler;
+  const lines: SceneView['lines'] = [];
+  for (const l of sc.lines) {
+    if (l.if && !allGuards(s, l.if)) continue;
+    let who = l.who;
+    if (who === R || who === founder) who = ruler;
+    else if (who >= 0) {
+      const g = s.generals[who]!;
+      if (l.ext ? g.status === 'dead' || g.status === 'unborn' : !(g.status === 'active' && g.faction === me)) continue;
+    }
+    lines.push({ who, text: fillText(presence(s, l.text), ctx) });
+  }
+  return { id: sc.id, title: fillText(sc.title, ctx), banner: sc.banner, lines, choices: (sc.choices ?? []).filter((c) => allGuards(s, c.if)), def: sc };
+}
+
+export function finishScene(s: GameState, id: string, choiceId: string | null, ctx: Ctx): SceneChoice | null {
+  const v = resolveScene(s, id, ctx);
+  if (!v) return null;
+  if (v.choices.length) {
+    const ch = v.choices.find((c) => c.id === choiceId) ?? v.choices[0]!;
+    addLog(s, `【抉择】${v.title}：${ch.label}`, 'event', s.player);
     applyEffects(s, ch.effects, { ...ctx });
     return ch;
   }
-  if (sc.effects) applyEffects(s, sc.effects, { ...ctx });
+  if (v.def.effects) applyEffects(s, v.def.effects, { ...ctx });
   return null;
 }
 
-// ---------------- 自动启动（主线 / 个人 / 军情） ----------------
-export function hasMainLine(s: GameState): boolean { return s.player === 2 && s.factions[2]!.alive; }
+// ---------------- 自动启动（主线 / 个人 / 军情 / 传闻） ----------------
+export function hasMainLine(s: GameState): boolean { return !!STORY_OF[s.player] && s.factions[s.player]!.alive; }
 
 export function monthlyStory(s: GameState): void {
   const me = s.player;
   if (!s.factions[me]!.alive) return;
   if (hasMainLine(s)) {
-    if (!s.story.started) { s.story.started = 1; s.pendingScenes.push({ id: 'prologue', ctx: {} }); }
+    if (!s.story.started) { s.story.started = 1; s.pendingScenes.push({ id: STORY_OF[me]!.prologue, ctx: {} }); }
     for (const d of QUESTS) {
-      if (d.layer !== 'personal' || d.faction !== me) continue;
-      if (s.story['p_' + d.id]) continue;
-      if (s.absDay - 0 < (d.startAfterDays ?? 0)) continue;
-      const g = d.requires !== undefined ? s.generals[d.requires]! : null;
-      if (g && !(g.status === 'active' && g.faction === me)) continue;
+      if (d.layer !== 'personal' || d.faction !== me || s.story['p_' + d.id]) continue;
+      if (s.absDay < (d.startAfterDays ?? 0)) continue;
+      if (d.requires !== undefined && !checkGuard(s, { g: 'mine', gen: d.requires })) continue;
       if (d.requiresFaction !== undefined && !s.factions[d.requiresFaction]?.alive) continue;
+      if (!allGuards(s, d.when)) continue;
       s.story['p_' + d.id] = 1;
       startQuest(s, d.id, {});
     }
+  }
+  for (const r of RUMORS) {
+    if (s.story['r_' + r.id] || s.absDay < r.day || s.absDay > r.day + 720 || r.about.includes(me)) continue;
+    if (!r.about.every((f) => s.factions[f]!.alive) || !allGuards(s, r.when)) continue;
+    s.story['r_' + r.id] = 1;
+    addLog(s, `【传闻】${r.text}`, 'info', -1);
+    break; // 每月至多一条
   }
   generateDispatch(s);
 }

@@ -176,7 +176,7 @@ describe('主线推进与分支', () => {
     scene(b, 'end_power');
     expect(b.story.ending).toBe(2);
     const c = mk('proclaim'); c.quests.forEach((q) => { q.status = 'done'; }); startQuest(c, 'm5a');
-    days(c, 1090);
+    c.quests.find((q) => q.def === 'm5a' && q.status === 'active')!.deadlineAbs = c.absDay + 60; days(c, 65);
     expect(c.pendingScenes.some((p) => p.id === 'end_fail')).toBe(true);
     scene(c, 'end_fail');
     expect(c.story.ending).toBe(3);

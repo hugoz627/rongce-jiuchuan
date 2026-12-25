@@ -2,18 +2,19 @@
 import { GameState } from './types';
 import { processMonth } from './economy';
 import { runAI } from './ai';
+import { runQuestPilot } from './questpilot';
 import { processEvents } from './events';
 import { PendingBattle, stepArmies, autoResolve } from './campaign';
 import { checkFactions, ensureRuler } from './politics';
 import { ownerCities, rngOf, saveRng } from './world';
-import { SCENES } from '../data/quests';
-import { finishScene, monthlyStory, tickQuests } from './quests';
+import { finishScene, resolveScene, monthlyStory, tickQuests } from './quests';
 import { applyFeuds, checkAmbitions } from './lore';
 
 export interface DayResult { pending: PendingBattle[]; newMonth: boolean }
 
-/** autopilot：玩家势力也由 AI 托管（用于无界面模拟） */
-export function advanceDay(s: GameState, autopilot = false): DayResult {
+/** 托管方式：true = 玩家势力由战略 AI 代管；'quest' = 另由任务托管按任务目标行事（均仅用于无界面模拟） */
+export type Autopilot = boolean | 'quest';
+export function advanceDay(s: GameState, autopilot: Autopilot = false): DayResult {
   if (s.ending) return { pending: [], newMonth: false };
   s.absDay++;
   s.day++;
@@ -32,7 +33,7 @@ export function advanceDay(s: GameState, autopilot = false): DayResult {
   return { pending, newMonth };
 }
 
-function monthlyStep(s: GameState, autopilot: boolean): void {
+function monthlyStep(s: GameState, autopilot: Autopilot): void {
   s.stats.monthsPlayed++;
   const before = s.cities.map((c) => c.owner).join(',');
   processMonth(s);
@@ -41,7 +42,8 @@ function monthlyStep(s: GameState, autopilot: boolean): void {
   for (const f of s.factions) {
     if (!f.alive) continue;
     ensureRuler(s, f.id);
-    if (f.id !== s.player || autopilot) runAI(s, f.id, f.id === s.player ? { think: 1 } : {});
+    if (f.id !== s.player) runAI(s, f.id, {});
+    else if (autopilot) runAI(s, f.id, { think: autopilot === 'quest' ? runQuestPilot(s) : 1 });
   }
   processEvents(s);
   monthlyStory(s);
@@ -61,8 +63,8 @@ export function autoScenes(s: GameState): void {
   while (s.pendingScenes.length && guard++ < 20) {
     const ps = s.pendingScenes.shift()!;
     const rng = rngOf(s);
-    const sc = SCENES[ps.id];
-    const choice = sc?.choices ? rng.pick(sc.choices).id : null;
+    const sc = resolveScene(s, ps.id, ps.ctx);
+    const choice = sc?.choices.length ? rng.pick(sc.choices).id : null;
     saveRng(s, rng);
     finishScene(s, ps.id, choice, ps.ctx);
   }

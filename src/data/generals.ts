@@ -66,6 +66,16 @@ const OVERRIDE: Record<number, Partial<Pick<GeneralDef, 'age' | 'home' | 'lv' | 
   10: { age: 58, home: 8, lv: 10, unit: 1, wu: 82, zhi: 80 }, 11: { age: 31, home: 8, lv: 7, unit: 2, wu: 91, zhi: 42 },
   12: { age: 28, home: 8, lv: 6, unit: 3, wu: 84, zhi: 66 }, 13: { age: 45, home: 9, lv: 6, unit: 3, wu: 40, zhi: 90 },
   14: { age: 24, home: 8, lv: 4, unit: 5, wu: 82, zhi: 58 }, 15: { age: 40, home: 16, lv: 6, unit: 0, wu: 74, zhi: 70 },
+  // 各势力主线班底：籍贯与年龄须与剧情相符（见 docs/story-bible.md）
+  17: { home: 2 }, 45: { home: 0 }, 100: { home: 1 }, 75: { home: 0 }, 115: { home: 2 }, 18: { age: 44, home: 1 },
+  24: { age: 62, home: 34 }, 80: { home: 35 }, 103: { home: 35 }, 27: { home: 34 }, 59: { home: 36 },
+  57: { home: 11 }, 67: { home: 11 }, 116: { home: 4 }, 113: { home: 5 }, 68: { home: 3 },
+  50: { age: 58, home: 20 }, 31: { home: 20 }, 20: { home: 21 }, 90: { home: 13 }, 111: { home: 20 },
+  97: { home: 22 }, 121: { home: 7 }, 63: { home: 14 }, 112: { home: 15 }, 123: { home: 15 },
+  54: { age: 61, home: 29 }, 65: { home: 29 }, 106: { home: 30 }, 46: { home: 29 }, 126: { home: 30 },
+  32: { home: 37 }, 101: { home: 37 }, 49: { home: 38 }, 124: { home: 38 }, 94: { home: 39 },
+  35: { home: 32 }, 38: { home: 24 }, 47: { home: 32 }, 104: { home: 33 }, 72: { home: 25 },
+  48: { age: 45, home: 17 }, 105: { home: 17 }, 55: { home: 18 }, 120: { home: 17 }, 96: { age: 19, home: 17 },
 };
 
 export const FIRST_DEBUT_INDEX = 130;

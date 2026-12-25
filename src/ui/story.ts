@@ -3,8 +3,8 @@ import { AppApi } from './appapi';
 import { bar, clear, h, modal } from './dom';
 import { portrait } from './portrait';
 import { GameState, QuestState } from '../core/types';
-import { SCENES, SceneDef, Eff, questDef } from '../data/quests';
-import { DISPATCH_NAMES, DispatchKind, finishScene, questViews } from '../core/quests';
+import { Eff, STORY_OF, questDef } from '../data/quests';
+import { DISPATCH_NAMES, DispatchKind, finishScene, minDaysOf, questViews, resolveScene } from '../core/quests';
 import { loreOf } from '../data/lore';
 import { FACTIONS } from '../data/factions';
 import { ITEMS } from '../data/items';
@@ -20,9 +20,19 @@ export function describeEffects(s: GameState, effs: Eff[]): string {
       case 'allLoyalty': parts.push(`全体武将忠诚${e.v >= 0 ? '+' : ''}${e.v}`); break;
       case 'cityLoyalty': parts.push(`全国民忠${e.v >= 0 ? '+' : ''}${e.v}`); break;
       case 'item': parts.push(`宝物「${ITEMS[e.id]!.name}」`); break;
-      case 'truce': parts.push(`与${FACTIONS[e.faction]!.name}停战${e.months}月`); break;
+      case 'truce': parts.push(`与${e.faction >= 0 ? FACTIONS[e.faction]!.name : '对方'}停战${e.months}月`); break;
+      case 'reserve': parts.push(`预备兵${e.v >= 0 ? '+' : ''}${e.v}`); break;
+      case 'pop': parts.push(`人口${e.v >= 0 ? '+' : ''}${e.v}`); break;
+      case 'homeStat': parts.push(`首府${{ farm: '农业', commerce: '商业', wall: '城防' }[e.key]}${e.v >= 0 ? '+' : ''}${e.v}`); break;
+      case 'join': parts.push(`${s.generals[e.gen]!.name}来投`); break;
+      case 'handOver': parts.push(`${s.generals[e.gen]!.name}${e.to === -1 ? '归来' : `送往${FACTIONS[e.to]!.name}`}`); break;
+      case 'incite': parts.push('两国交兵'); break;
+      case 'discord': parts.push(`${e.f >= 0 ? FACTIONS[e.f]!.name : '对方'}诸将忠诚${e.v >= 0 ? '+' : ''}${e.v}`); break;
+      case 'sap': parts.push('目标城粮草、预备兵受损'); break;
+      case 'buyCity': parts.push(`以 ${e.price} 金赎城`); break;
+      case 'breakTruce': parts.push('停战作废'); break;
       case 'leaveIf': parts.push(`${s.generals[e.gen]!.name}可能离去`); break;
-      case 'warparty': parts.push(`${FACTIONS[e.from]!.name}发兵来犯`); break;
+      case 'warparty': parts.push(`${e.from >= 0 ? FACTIONS[e.from]!.name : '邻国'}发兵来犯`); break;
       case 'scene': case 'start': case 'flag': case 'ending': break;
     }
   }
@@ -31,7 +41,7 @@ export function describeEffects(s: GameState, effs: Eff[]): string {
 
 /** 剧情对话：逐句推进，末尾可有抉择。返回 Promise 在场景完成后 resolve。 */
 export function showScene(app: AppApi, id: string, ctx: Record<string, number>): Promise<void> {
-  const sc: SceneDef | undefined = SCENES[id];
+  const sc = resolveScene(app.state, id, ctx);
   if (!sc) return Promise.resolve();
   return new Promise((resolve) => {
     const s = app.state;
@@ -136,17 +146,20 @@ export function openQuestPanel(app: AppApi): void {
     }
     const qs = tab === 'history' ? s.quests.filter((q) => q.status !== 'active').reverse().slice(0, 40) : list(tab);
     if (!qs.length) {
-      body.appendChild(h('div', { class: 'dim', style: { padding: '20px 0' } }, tab === 'main' ? (s.player === 2 ? '当前没有进行中的主线任务。' : '本势力暂无主线任务（样板主线为苍岚国《天衡遗令》）。') : tab === 'personal' ? '暂无个人任务。部分武将会在特定时机向你提出请求。' : tab === 'dispatch' ? '暂无军情任务。当敌军逼近、粮道告急或有人才现身时，军情会自动出现。' : '尚无记录。'));
+      body.appendChild(h('div', { class: 'dim', style: { padding: '20px 0' } }, tab === 'main' ? (s.story.ending ? `《${STORY_OF[s.player]?.name ?? '主线'}》已有结局，天下之争仍在继续。` : '当前没有进行中的主线任务，下一章将随局势开启。') : tab === 'personal' ? '暂无个人任务。部分武将会在特定时机向你提出请求。' : tab === 'dispatch' ? '暂无军情任务。当敌军逼近、粮道告急或有人才现身时，军情会自动出现。' : '尚无记录。'));
       return;
     }
     for (const q of qs) {
       const left = q.deadlineAbs ? Math.max(0, q.deadlineAbs - s.absDay) : 0;
       const views = q.status === 'active' ? questViews(s, q) : [];
+      const def = questDef(q.def);
+      const wait = q.status === 'active' && def ? Math.max(0, (def.keep ? q.deadlineAbs - q.startAbs : minDaysOf(def)) - (s.absDay - q.startAbs)) : 0;
       const rw = questRewardText(s, q);
       body.appendChild(h('div', { class: 'card col quest-card', 'data-quest': q.def, style: { marginBottom: '8px' } },
         h('div', { class: 'row' }, h('span', { class: 'tag', style: { color: q.layer === 'main' ? '#f0d68a' : q.layer === 'personal' ? '#9ee0b0' : '#f0a49c' } }, q.layer === 'dispatch' ? `军情·${DISPATCH_NAMES[q.def.slice(3) as DispatchKind]}` : LAYER_NAMES[q.layer]), h('b', {}, q.title), h('div', { class: 'grow' }),
           q.status === 'active' ? (q.deadlineAbs ? h('span', { class: left < 30 ? 'bad' : 'dim' }, `余 ${left} 日（约 ${Math.ceil(left / 30)} 个月）`) : h('span', { class: 'dim' }, '无时限')) : h('span', { class: q.status === 'done' ? 'good' : 'bad' }, q.status === 'done' ? '已完成' : '已失败')),
         h('div', { style: { lineHeight: '1.7' } }, q.desc),
+        wait > 0 ? h('div', { class: 'dim', style: { fontSize: '12px' } }, def!.keep ? `到期核验：${wait} 日后` : `条件具备后，最早 ${wait} 日后结算`) : null,
         ...views.map((v) => h('div', { class: 'row', style: { fontSize: '13px' } }, h('span', { class: v.ok ? 'good' : 'dim', style: { width: '16px' } }, v.ok ? '✔' : '○'), h('span', { class: 'grow' }, v.text), v.need > 1 ? h('div', { style: { width: '140px' } }, bar(Math.min(1, v.cur / Math.max(1, v.need)), v.ok ? 'green' : '')) : null)),
         q.status === 'active' ? h('div', { class: 'dim', style: { fontSize: '12px' } }, `奖励：${rw.reward || '—'} ｜ 失败：${rw.penalty || '—'}`) : h('div', { class: 'dim', style: { fontSize: '12px' } }, q.result ?? '')));
     }

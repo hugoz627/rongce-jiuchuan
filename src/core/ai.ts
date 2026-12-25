@@ -6,7 +6,7 @@ import {
   freeGeneralsIn, cityDef, factionGenerals,
 } from './world';
 import {
-  cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
+  cityUpkeep, cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdRelief, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
 } from './economy';
 import { dispatchArmy, armyTroops } from './campaign';
 import { FACTIONS } from '../data/factions';
@@ -115,7 +115,7 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
   const gap = gens.reduce((a, g) => a + Math.max(0, troopCap(s, g) - g.troops), 0);
   const needRecruit = c.reserve < gap * 0.7 + (border ? 600 : 100);
   let recruits = border ? 2 : 1;
-  if (needRecruit) {
+  if (needRecruit && c.food > cityUpkeep(s, c).food * 3) {
     for (const g of byStat('wu')) {
       if (recruits <= 0 || c.gold < 400 || c.pop < 12000) break;
       if (cmdRecruit(s, c.id, g.id).ok) recruits--;
@@ -141,6 +141,8 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
     const who = byStat('zhi')[0];
     if (who && c.gold > 300) cmdSearch(s, c.id, who.id);
   }
+  // 民心低落时安民
+  if (c.loyalty < 45 && c.food > 1500 && c.gold > 400) { const who = byStat('zhi')[0]; if (who) cmdRelief(s, c.id, who.id); }
   // 缺钱且民心尚可时征税
   if (c.gold < 500 && c.loyalty > 60) { const who = byStat('zhi')[0]; if (who) cmdTax(s, c.id, who.id); }
   // 开发

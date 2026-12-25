@@ -205,4 +205,7 @@ export function hasHandwritten(id: number): boolean { return !!LORE[id]; }
 export const SAMPLE_IDS = Object.keys(LORE).map(Number);
 
 /** 势力核心班底：开局固定归属该势力（若该势力在剧本中存在）。 */
-export const CAST: Record<number, number[]> = { 2: [10, 11, 12, 13, 14, 15] };
+export const CAST: Record<number, number[]> = {
+  0: [17, 45, 100, 75, 115], 1: [24, 80, 103, 27, 59], 2: [10, 11, 12, 13, 14, 15], 3: [57, 67, 116, 113, 68], 4: [50, 31, 20, 90, 111],
+  5: [97, 121, 63, 112, 123], 6: [54, 65, 106, 46, 126], 7: [32, 101, 49, 124, 94], 8: [35, 38, 47, 104, 72], 9: [48, 105, 55, 120, 96],
+};

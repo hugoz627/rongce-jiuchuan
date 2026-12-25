@@ -13,6 +13,7 @@ import { SLOT_IDS, slotMeta, readSlot, writeSlot, deleteSlot, serialize, deseria
 import { audio } from './audio';
 import { saveSettings } from './settings';
 import { SHORTCUTS } from './help';
+import { STORY_OF } from '../data/quests';
 
 export function buildTitle(app: App): HTMLElement {
   const el = h('div', { class: 'screen', id: 'title' });
@@ -85,8 +86,8 @@ export function buildNewGame(app: App): HTMLElement {
         const ruler = GENERALS[f.ruler]!;
         return h('div', { class: 'card row' + (fid === fac ? ' sel' : ''), 'data-faction': fid, style: { cursor: 'pointer', alignItems: 'flex-start' }, onclick: () => { fac = fid; render(); } },
           portrait(ruler.id, 72, f.color),
-          h('div', {}, h('div', {}, h('span', { class: 'fdot', style: { background: f.color } }), h('b', {}, f.name), h('span', { class: 'dim' }, `  ${n} 城`), fid === 2 ? h('span', { class: 'tag', style: { marginLeft: '6px', color: '#f0d68a', borderColor: '#8a7236' } }, '含主线·天衡遗令') : null), h('div', { class: 'dim', style: { fontSize: '12px' } }, `君主 ${ruler.name}（${ruler.age}岁）· ${loreOf(ruler.id).traits.join('、')}`),
-            h('div', { style: { fontSize: '12px', marginTop: '3px' } }, f.desc)));
+          h('div', {}, h('div', {}, h('span', { class: 'fdot', style: { background: f.color } }), h('b', {}, f.name), h('span', { class: 'dim' }, `  ${n} 城`), STORY_OF[fid] ? h('span', { class: 'tag', style: { marginLeft: '6px', color: '#f0d68a', borderColor: '#8a7236' } }, `主线·${STORY_OF[fid]!.name}`) : null), h('div', { class: 'dim', style: { fontSize: '12px' } }, `君主 ${ruler.name}（${ruler.age}岁）· ${loreOf(ruler.id).traits.join('、')}`),
+            h('div', { style: { fontSize: '12px', marginTop: '3px' } }, STORY_OF[fid]?.theme ?? f.desc)));
       })));
     // 预览与难度
     const prev = h('canvas', { width: 300, height: 190, style: { border: '1px solid #5a4f38', borderRadius: '4px', background: '#0b0e14' } });

@@ -79,6 +79,8 @@ function migrate(state: GameState, from: number): GameState {
     for (const g of st.generals) if (typeof g.ambitionDone !== 'boolean') g.ambitionDone = false;
     for (const a of st.armies) if (typeof a.noBattleUntil !== 'number') a.noBattleUntil = 0;
   }
+  // 名单在返工中整体换过：旧档一律以现行名册为准，避免旧名与新设定对不上
+  for (const g of st.generals) g.name = GENERALS[g.id]!.name;
   state.version = SAVE_VERSION;
   return state;
 }
