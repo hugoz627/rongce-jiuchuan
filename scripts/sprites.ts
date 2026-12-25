@@ -1,0 +1,11 @@
+import { buildSync } from 'esbuild';
+import { chromium } from '@playwright/test';
+import fs from 'node:fs';
+const res = buildSync({ entryPoints: ['scripts/sprite-entry.ts'], bundle: true, write: false, format: 'iife', target: 'es2022' });
+const browser = await chromium.launch();
+const page = await browser.newPage();
+await page.setContent('<html><body></body></html>');
+await page.addScriptTag({ content: res.outputFiles[0]!.text });
+const url: string = await page.evaluate(() => (window as any).__sp.sheet());
+fs.writeFileSync(process.env.OUT ?? 'docs/shots/rework2/sprites-lab.png', Buffer.from(url.split(',')[1]!, 'base64'));
+await browser.close();
