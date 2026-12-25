@@ -32,7 +32,7 @@ export function cityDefense(s: GameState, c: CityState): number {
   return d;
 }
 function cityDefenseWithWall(s: GameState, c: CityState): number {
-  return cityDefense(s, c) * (1 + c.wall / 700) + 120;
+  return cityDefense(s, c) * (1 + c.wall / 900) + 100;
 }
 
 function pickUnit(s: GameState, c: CityState, g: GeneralState, rng: Rng, wantSiege: boolean): number {
@@ -68,7 +68,7 @@ export function runAI(s: GameState, f: number, opts: { think?: number } = {}): v
   // ---- 外交：被强敌环伺时求和 ----
   if (rng.chance(0.15 * think)) maybeTruce(s, f, rng);
   // ---- 调兵与协防 ----
-  if (rng.chance(think)) reinforce(s, f, rng);
+  if (rng.chance(think)) reinforce(s, f);
   // ---- 进攻 ----
   if (rng.chance(think)) attackPlan(s, f, rng, p, stagn);
   saveRng(s, rng);
@@ -194,7 +194,7 @@ function maybeTruce(s: GameState, f: number, rng: Rng): void {
 }
 
 /** 内线调兵：把后方城池的富余武将与兵力调往边境 */
-function reinforce(s: GameState, f: number, rng: Rng): void {
+function reinforce(s: GameState, f: number): void {
   const mine = ownerCities(s, f);
   const borders = mine.filter((c) => hostileNeighbors(s, c).length > 0);
   if (!borders.length) return;
@@ -217,25 +217,28 @@ function reinforce(s: GameState, f: number, rng: Rng): void {
     if (ta || tb) return (tb - cityDefense(s, b) * 0.2) - (ta - cityDefense(s, a) * 0.2);
     return opportunity(b) - opportunity(a);
   })[0]!;
+  let sent = 0;
   for (const c of mine) {
-    if (c.id === needy.id) continue;
-    const isBorder = hostileNeighbors(s, c).length > 0;
-    const gens = generalsInCity(s, c.id, f).filter((g) => g.troops > 200);
-    const reserveEnough = !isBorder || (threatened.get(needy.id) ?? 0) > cityDefense(s, needy);
-    if (!reserveEnough && !rng.chance(0.1)) continue;
+    if (c.id === needy.id || sent >= 3) continue;
+    const hs = hostileNeighbors(s, c);
+    const isBorder = hs.length > 0;
+    const here = generalsInCity(s, c.id, f);
+    const gens = here.filter((g) => g.troops > 200);
     if (gens.length === 0) continue;
-    // 后方城池留一人守城，其余前往
-    const keep = isBorder ? 2 : 1;
-    if (generalsInCity(s, c.id, f).length <= keep) continue;
-    const send = gens.sort((a, b) => b.troops - a.troops).slice(0, Math.min(isBorder ? 2 : 4, generalsInCity(s, c.id, f).length - keep));
-    if (!send.length) continue;
+    // 留守人数：后方 1 人；前线视邻近敌军强度留 1~2 人
+    const localThreat = isBorder ? Math.max(...hs.map((x) => cityDefense(s, x))) : 0;
+    const localMine = cityDefense(s, c);
+    const keep = !isBorder ? 1 : localThreat > localMine * 0.8 ? 2 : 1;
+    if ((threatened.get(c.id) ?? 0) > 0) continue; // 自身正被来袭，不外调
+    if (here.length <= keep) continue;
     const dist = Math.hypot(CITIES[c.id]!.x - CITIES[needy.id]!.x, CITIES[c.id]!.y - CITIES[needy.id]!.y);
     if (dist > 1400) continue;
+    const send = gens.sort((a2, b2) => b2.troops - a2.troops).slice(0, Math.min(isBorder ? 2 : 4, here.length - keep));
+    if (!send.length) continue;
     const goldSend = c.gold > 3000 && !isBorder ? Math.floor(c.gold * 0.4) : 0;
     const foodSend = c.food > 9000 && !isBorder ? Math.floor(c.food * 0.3) : 0;
     const reserveSend = !isBorder && c.reserve > 500 ? Math.floor(c.reserve * 0.7) : 0;
-    dispatchArmy(s, c.id, send.map((g) => g.id), needy.id, { gold: goldSend, food: foodSend, reserve: reserveSend });
-    return; // 每月一次
+    if (dispatchArmy(s, c.id, send.map((g) => g.id), needy.id, { gold: goldSend, food: foodSend, reserve: reserveSend }).ok) sent++;
   }
 }
 
@@ -257,13 +260,20 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
     const sorted = [...gens].sort((a, b) => generalPower(s, b) - generalPower(s, a));
     const canLeave = all.length >= 2 ? 1 : 0;
     // 守城者：留下一名较弱武将
+    // 守城者：从最弱者起留下足够抵挡邻近最强敌军一半兵力的武将
+    const threat = Math.max(...border.map((x) => cityDefense(s, x)));
     const defenderIds = new Set<number>();
-    if (canLeave && sorted.length >= 2) defenderIds.add(sorted[sorted.length - 1]!.id);
+    let keep = cityDefense(s, c) - gens.reduce((t, g) => t + generalPower(s, g), 0); // 预备兵与无兵武将
+    for (let i = sorted.length - 1; i >= 1 && canLeave; i--) {
+      if (keep >= threat * 0.5 && defenderIds.size >= 1) break;
+      defenderIds.add(sorted[i]!.id);
+      keep += generalPower(s, sorted[i]!);
+    }
     const atkGens = sorted.filter((g) => !defenderIds.has(g.id)).slice(0, 7);
     if (!atkGens.length) continue;
     const force = atkGens.reduce((a, g) => a + generalPower(s, g), 0);
     const ration = atkGens.reduce((a, g) => a + g.troops, 0) * 0.2;
-    if (c.food < ration + 400) continue;
+    if (c.food < ration + 100) continue;
     for (const t of border) {
       const d = cityDefenseWithWall(s, t);
       const ratio = force / d;
@@ -271,7 +281,7 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
       const era = Math.min(0.6, Math.max(0, (s.year - s.startYear - 4) / 40));
       const snow = mine.length >= 12 ? 0.25 : mine.length >= 8 ? 0.12 : 0;
       const weakFoe = s.cities.filter((x) => x.owner === t.owner).length <= 2 ? 0.25 : 0;
-      const need = 1.25 - weakFoe + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow;
+      const need = Math.max(0.9 - diffBoost * 0.5, 1.25 - weakFoe + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow);
       if (ratio < need) continue;
       const size = { L: 3, M: 2, S: 1 }[cityDef(t.id).size];
       const weakOwner = s.cities.filter((x) => x.owner === t.owner).length <= 3 ? 0.5 : 0;

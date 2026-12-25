@@ -44,6 +44,23 @@ describe('行军与攻城', () => {
     for (let i = 0; i < 100 && target.owner !== 1; i++) advanceDay(s);
     expect(target.owner).toBe(1);
   });
+  it('无将但有预备兵的城池由民兵守城，需要经过战斗才能攻下', () => {
+    const { s, from, to } = frontier(1);
+    const target = s.cities[to]!;
+    for (const g of generalsInCity(s, to, target.owner)) { g.status = 'free'; g.faction = -1; }
+    target.reserve = 2000;
+    const atk = generalsInCity(s, from, 1);
+    for (const g of atk) g.troops = 1500;
+    expect(dispatchArmy(s, from, atk.map((g) => g.id), to).ok).toBe(true);
+    let pending: PendingBattle[] = [];
+    for (let i = 0; i < 120 && !pending.length; i++) pending = advanceDay(s).pending;
+    expect(pending.length).toBe(1);
+    const setup = buildSetup(s, pending[0]!);
+    expect(setup.sides.some((sd) => sd.generals.some((g) => g.id < 0))).toBe(true);
+    autoResolve(s, pending[0]!);
+    expect(target.reserve).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(target.reserve)).toBe(true);
+  });
   it('攻城：守军存在时产生待决战斗，结算后兵力、经验、城池归属一致', () => {
     const { s, from, to } = frontier(1);
     const target = s.cities[to]!;

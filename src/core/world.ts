@@ -96,9 +96,9 @@ export function expNeed(lv: number): number {
 
 // ---- 创建新游戏 ----
 const SIZE_BASE = {
-  L: { farm: 520, commerce: 540, wall: 420, pop: 90000, gold: 2600, food: 11000, reserve: 700, fac: { barracks: 2, stable: 1, forge: 1, academy: 1 } },
-  M: { farm: 340, commerce: 330, wall: 280, pop: 56000, gold: 1500, food: 7000, reserve: 450, fac: { barracks: 2, stable: 1, forge: 0, academy: 0 } },
-  S: { farm: 210, commerce: 190, wall: 200, pop: 32000, gold: 900, food: 4200, reserve: 280, fac: { barracks: 1, stable: 0, forge: 0, academy: 0 } },
+  L: { farm: 520, commerce: 540, wall: 420, pop: 90000, gold: 2600, food: 11000, reserve: 1500, fac: { barracks: 2, stable: 1, forge: 1, academy: 1 } },
+  M: { farm: 340, commerce: 330, wall: 280, pop: 56000, gold: 1500, food: 7000, reserve: 1000, fac: { barracks: 2, stable: 1, forge: 0, academy: 0 } },
+  S: { farm: 210, commerce: 190, wall: 200, pop: 32000, gold: 900, food: 4200, reserve: 550, fac: { barracks: 1, stable: 0, forge: 0, academy: 0 } },
 } as const;
 
 export function createGame(scenarioId: number, player: number, difficulty: Difficulty, seed?: number): GameState {
@@ -172,7 +172,8 @@ export function createGame(scenarioId: number, player: number, difficulty: Diffi
     const mult = isAi ? DIFFICULTY_INFO[difficulty].aiTroops : 1;
     for (const g of gs) {
       const cap = troopCap(state, g);
-      const take = Math.min(c.reserve, Math.round(cap * rng.range(0.4, 0.7) * mult));
+      const share = Math.floor(c.reserve / Math.max(1, gs.length - gs.indexOf(g)));
+      const take = Math.min(share, Math.round(cap * rng.range(0.55, 0.8) * mult));
       g.troops = take;
       c.reserve -= take;
       const options = UNITS.filter((u) => unitAvailable(state, c, g, u.id));

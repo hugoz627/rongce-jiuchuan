@@ -39,3 +39,31 @@ test('400+ 士兵同屏战斗的帧率', async ({ page }, info) => {
   expect(maxUnits).toBeGreaterThanOrEqual(400);
   expect(avg).toBeGreaterThan(25); // 无头/软件渲染环境下的保守下限；真机目标 60fps
 });
+
+test('音频：WebAudio 合成音乐与音效可启动且不报错；设置可调节音量与画质', async ({ page }) => {
+  const errs = trackErrors(page);
+  await page.goto('/');
+  await page.click('#btn-settings');
+  await page.locator('#set-music').fill('0.3');
+  await page.locator('#set-sfx').fill('0.4');
+  await page.selectOption('#set-quality', 'low');
+  await page.selectOption('#set-speed', '4');
+  await page.keyboard.press('Escape');
+  const info = await page.evaluate(async () => {
+    const R = (window as any).__rongce;
+    const a = R.audio;
+    a.ensure();
+    const tracks = ['title', 'map', 'battle', 'victory', 'defeat'];
+    const seen: string[] = [];
+    for (const t of tracks) { a.music(t); await new Promise((r) => setTimeout(r, 400)); seen.push(String(a.current)); }
+    for (const n of ['click', 'ok', 'err', 'coin', 'hit', 'shoot', 'die', 'herodown', 'skill', 'horn', 'rout', 'gatehit', 'gatebreak', 'win', 'lose', 'move', 'page']) a.sfx(n);
+    return { state: a.ctx?.state, seen, musicVol: a.musicVol, sfxVol: a.sfxVol, settings: JSON.parse(localStorage.getItem('rongce.settings') || '{}') };
+  });
+  expect(info.state).not.toBeUndefined();
+  expect(info.seen).toEqual(['title', 'map', 'battle', 'victory', 'defeat']);
+  expect(info.musicVol).toBeCloseTo(0.3);
+  expect(info.sfxVol).toBeCloseTo(0.4);
+  expect(info.settings.quality).toBe('low');
+  expect(info.settings.speed).toBe(4);
+  expect(errs).toEqual([]);
+});

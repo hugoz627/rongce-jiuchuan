@@ -84,6 +84,6 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('scripts/sim
     rows.push(r);
     console.log(`剧本${sc} 种子${sd}: ${r.ended} 第${r.endedYear}年 赢家=${r.winner} 战斗${r.battles} 占城${r.captures} 存活势力${r.alive} 最长僵持${r.stagnantYears}年 ${r.ms}ms${r.issues.length ? ' 问题:' + r.issues.join(';') : ''}`);
   }
-  const unified = rows.filter((r) => r.ended === 'unified-by-other' || r.ended === 'victory').length;
+  const unified = rows.filter((r) => r.winner !== '-').length;
   console.log(`\n共 ${rows.length} 局，统一 ${unified} 局，问题 ${rows.filter((r) => r.issues.length).length} 局`);
 }

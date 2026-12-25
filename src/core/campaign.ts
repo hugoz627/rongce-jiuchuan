@@ -228,7 +228,7 @@ function arriveAtEnemyCity(s: GameState, a: ArmyState, node: number): PendingBat
   const defs = defendersOf(s, c);
   a.engaged = true;
   c.lastAttackedDay = s.absDay;
-  if (defs.length === 0) {
+  if (defs.length === 0 && c.reserve < 200) {
     // 无人驻守：不战而下
     addLog(s, `${FACTIONS[a.faction]!.name}兵不血刃占领了${cityDef(node).name}。`, 'war', a.faction, node);
     captureCity(s, node, a);
@@ -272,6 +272,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   const kind: 'field' | 'siege' = pb.kind;
   let terrain = CITIES[A.path[Math.min(A.seg, A.path.length - 1)]!]!.terrain;
   let title = '';
+  let militiaTroops = 0;
   let cityName = '';
   let wall = 0;
   if (pb.kind === 'field') {
@@ -289,6 +290,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
     facB = c.owner;
     gensB = defendersOf(s, c);
     topUpDefenders(s, c, gensB);
+    militiaTroops = gensB.length === 0 ? Math.min(c.reserve, 2500) : 0;
     terrain = CITIES[c.id]!.terrain;
     cityName = cityDef(c.id).name;
     wall = c.wall;
@@ -301,7 +303,9 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   let swap = false;
   if (facB === s.player && facA !== s.player) swap = true;
   const sideA = { faction: facA, generals: gensA.map((g) => toBG(s, g)), player: facA === s.player };
-  const sideB = { faction: facB, generals: gensB.map((g) => toBG(s, g)), player: facB === s.player };
+  const bgB = gensB.map((g) => toBG(s, g));
+  if (militiaTroops > 0) bgB.push({ id: -1, name: '守城民兵', wu: 50, zhi: 40, lv: 1, maxHp: 90, maxMp: 0, unit: 0, troops: militiaTroops, formation: 0, skills: [], spdBonus: 0 });
+  const sideB = { faction: facB, generals: bgB, player: facB === s.player };
   const sides: [typeof sideA, typeof sideB] = swap ? [sideB, sideA] : [sideA, sideB];
   const setup: BattleSetup = { seed, kind, terrain, sides, title };
   if (kind === 'siege') setup.siege = { defenderSide: swap ? 0 : 1, wall, cityName };
@@ -334,6 +338,11 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
   const lootBase = Math.round(res.lost[1 - winSide as 0 | 1] * 0.5);
   // 经验与兵力
   for (const gr of res.generals) {
+    if (gr.id < 0) {
+      // 民兵：消耗预备兵
+      if (siegeCity) siegeCity.reserve = Math.max(0, siegeCity.reserve - Math.min(siegeCity.reserve, setup.sides.flatMap((x) => x.generals).find((x) => x.id < 0)?.troops ?? 0) + gr.troops);
+      continue;
+    }
     const g = s.generals[gr.id]!;
     g.troops = Math.max(0, Math.min(g.troops, gr.troops));
     const win = sideOf(gr.id) === winSide;
@@ -350,9 +359,9 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
     return own.sort((p, q) => Math.hypot(CITIES[p.id]!.x - pos.x, CITIES[p.id]!.y - pos.y) - Math.hypot(CITIES[q.id]!.x - pos.x, CITIES[q.id]!.y - pos.y))[0]!.id;
   })();
   for (const gr of res.generals) {
-    if (sideOf(gr.id) === winSide) continue;
+    if (sideOf(gr.id) === winSide || gr.id < 0) continue;
     const g = s.generals[gr.id]!;
-    if (gr.state === 'down' && rng.chance(0.62)) captured.push(g);
+    if (gr.state === 'down' && rng.chance(0.8)) captured.push(g);
   }
   // 战利品
   const winLoot = Math.max(0, lootBase);

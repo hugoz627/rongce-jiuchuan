@@ -166,7 +166,7 @@ export function openSettings(app: App): void {
   const mus = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: st.musicVol, id: 'set-music', oninput: (e: Event) => { st.musicVol = Number((e.target as HTMLInputElement).value); audio.setVolumes(st.musicVol, st.sfxVol); saveSettings(st); } });
   const sfx = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: st.sfxVol, id: 'set-sfx', oninput: (e: Event) => { st.sfxVol = Number((e.target as HTMLInputElement).value); audio.setVolumes(st.musicVol, st.sfxVol); saveSettings(st); }, onchange: () => audio.sfx('hit') });
   const spd = h('select', { id: 'set-speed', onchange: (e: Event) => { st.speed = Number((e.target as HTMLSelectElement).value) as any; saveSettings(st); } }, ...[1, 2, 4, 8].map((v) => h('option', { value: v, selected: st.speed === v }, `${v}x`)));
-  const q = h('select', { id: 'set-quality', onchange: (e: Event) => { st.quality = (e.target as HTMLSelectElement).value as any; app.mapView.quality = st.quality; saveSettings(st); } },
+  const q = h('select', { id: 'set-quality', onchange: (e: Event) => { st.quality = (e.target as HTMLSelectElement).value as any; if (app.mapView) app.mapView.quality = st.quality; saveSettings(st); } },
     ...[['low', '低（特效精简）'], ['medium', '中'], ['high', '高（完整特效）']].map(([v, l]) => h('option', { value: v, selected: st.quality === v }, l)));
   const fps = h('input', { type: 'checkbox', id: 'set-fps', checked: st.showFps, onchange: (e: Event) => { st.showFps = (e.target as HTMLInputElement).checked; saveSettings(st); } });
   const as = h('input', { type: 'checkbox', id: 'set-autosave', checked: st.autoSave, onchange: (e: Event) => { st.autoSave = (e.target as HTMLInputElement).checked; saveSettings(st); } });

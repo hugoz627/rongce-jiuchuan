@@ -49,6 +49,7 @@ export class App implements AppApi {
   sideKey = '';
   mapFrameTime = 0;
   ended = false;
+  choicePrevSpeed = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -340,10 +341,11 @@ export class App implements AppApi {
     const s = this.state;
     if (!s.pendingChoices.length || this.root.querySelector('[data-modal-id="choice"]')) return;
     const c = s.pendingChoices.shift()!;
+    if (this.speed > 0) this.choicePrevSpeed = this.speed;
     this.setSpeed(0);
     const m = modal(this.root, c.title, h('div', { class: 'col' }, h('div', { style: { lineHeight: '1.7', fontSize: '15px' } }, c.text)), {
       width: 520, id: 'choice', closable: false,
-      buttons: h('div', { class: 'row' }, ...c.options.map((o) => h('button', { class: 'primary', 'data-choice': o.id, onclick: () => { const msg = resolveChoice(s, c.eventId, o.id, c.ctx); m.close(); this.toast(msg); this.refresh(); this.drainChoices(); } }, o.label))),
+      buttons: h('div', { class: 'row' }, ...c.options.map((o) => h('button', { class: 'primary', 'data-choice': o.id, onclick: () => { const msg = resolveChoice(s, c.eventId, o.id, c.ctx); m.close(); this.toast(msg); this.refresh(); this.drainChoices(); if (!s.pendingChoices.length && this.choicePrevSpeed > 0 && !this.battleView) { this.setSpeed(this.choicePrevSpeed); this.choicePrevSpeed = 0; } } }, o.label))),
     });
   }
 
