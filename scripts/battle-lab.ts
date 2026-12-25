@@ -13,7 +13,7 @@ const SHOTS: Record<string, object> = {
   'siege-assault': S('plain', 'clear', 'dusk', 17, { siege: 1, a: [[2, 0, 1800, 0], [15, 7, 900, 0], [12, 3, 1500, 3]], b: [[27, 0, 1000, 0], [24, 3, 1000, 0], [80, 2, 800, 0]], fb: 1 }),
   'siege-defend': S('snow', 'snow', 'day', 17, { siege: 0, a: [[17, 0, 1100, 0], [115, 3, 1100, 0], [75, 1, 900, 0]], b: [[8, 2, 1800, 1], [35, 0, 1700, 0], [38, 7, 900, 0]], fa: 0, fb: 8 }),
 };
-for (let f = 0; f < 7; f++) SHOTS['form-' + f] = S('plain', 'clear', 'day', 3.2, { a: [[2, f % 2 ? 0 : 2, 900, f], [14, f === 1 ? 5 : 0, 900, f], [12, 3, 900, f]], b: [[0, 0, 300, 0]] });
+for (let f = 0; f < 7; f++) SHOTS['form-' + f] = S('plain', 'clear', 'day', 4, { a: [[2, 0, 720, f]], b: [[0, 0, 100, 0]] });
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage();
 page.on('pageerror', (e) => console.log('ERR', e.message)); page.on('console', (m) => { if (m.type() === 'error') console.log('CON', m.text()); });
@@ -21,7 +21,7 @@ await page.setContent(`<html><head><style>${css}</style></head><body></body></ht
 for (const [n, o] of Object.entries(SHOTS)) {
   if (only && !only.includes(n)) continue;
   await page.evaluate((x) => (window as any).__lab.open(x), o); await page.waitForTimeout(500); if (process.env.FPS) { await page.waitForTimeout(6000); console.log(n, 'FPS', JSON.stringify(await page.evaluate(() => (window as any).__lab.stats()))); } await page.evaluate(() => (window as any).__lab.pause()); await page.waitForTimeout(350);
-  await page.screenshot({ path: `${out}/${n}.png`, ...(n.startsWith('form-') ? { clip: { x: 0, y: 130, width: 640, height: 380 } } : {}) });
+  await page.screenshot({ path: `${out}/${n}.png`, ...(n.startsWith('form-') ? { clip: { x: 40, y: 170, width: 480, height: 230 } } : {}) });
   console.log(n, JSON.stringify(await page.evaluate(() => (window as any).__lab.stats())));
 }
 await browser.close();

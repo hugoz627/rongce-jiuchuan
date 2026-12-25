@@ -76,6 +76,8 @@ canvas.portrait { border: 2px solid #5a4f38; border-radius: 4px; background: #0c
 .toast-wrap { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
 .toast { background: rgba(20,24,34,0.95); border: 1px solid var(--gold); padding: 6px 16px; border-radius: 4px; color: var(--gold2); box-shadow: 0 4px 16px #000a; max-width: 640px; }
 .toast.err { border-color: var(--red); color: #ffb0a8; }
+/* 剧情画面出现时收起提示条，免得盖住标题 */
+.toast-wrap:has(~ .scene-overlay), .scene-overlay ~ .toast-wrap { visibility: hidden; }
 
 /* 游戏界面 */
 #topbar button, #topbar span, #topbar .date { white-space: nowrap; }

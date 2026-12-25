@@ -105,7 +105,7 @@ export const jinyao: FactionStory = {
     ], {
       banner: '第五章 · 收秤',
       choices: [
-        { id: 'trade', label: '秤砣沉。以商为国，让路比城更值钱', hint: '终章：六年之内使四座城商业达到 520，并与两家停战。', effects: [flag('jy5', 1), { k: 'gold', v: 2000 }, { k: 'loyalty', gen: 90, v: 8 }, begin('jy5a')] },
+        { id: 'trade', label: '秤砣沉。以商为国，让路比城更值钱', hint: '终章：六年之内使三座城商业达到 520，并与两家停战。', effects: [flag('jy5', 1), { k: 'gold', v: 2000 }, { k: 'loyalty', gen: 90, v: 8 }, begin('jy5a')] },
         { id: 'crown', label: '印沉。买得下一座城，就买得下九川', hint: '终章：六年之内，占有至少 7 座城池，且较受命时再拓 3 城。', effects: [flag('jy5', 2), { k: 'reserve', v: 2000 }, { k: 'loyalty', gen: 31, v: 10 }, begin('jy5b')] },
       ],
     }),
@@ -158,7 +158,7 @@ export const jinyao: FactionStory = {
       onDone: [{ k: 'exp', gen: 20, v: 220 }, { k: 'reserve', v: 1200 }, { k: 'allLoyalty', v: 4 }, go('jy3b_done')], onFail: [{ k: 'loyalty', gen: 20, v: -5 }, go('jy3b_fail')], doneText: '雇军入了册。', failText: '营房没有盖起来。' }),
     q({ id: 'jy4', layer: 'main', title: '第四章 · 赎城', desc: '商路断在{city}（{foe}）。十四个月内攒足 12000 金，即以 8000 金向城主赎买此城；也可以直接攻取它。', target: { mode: 'enemy', prefer: [12, 11, 28, 19, 21] }, objectives: [{ t: 'gold', v: 12000 }], alt: [{ t: 'own', city: -1 }], days: 420, onStart: [go('jy4_s')],
       onDone: [{ k: 'buyCity', price: 8000 }, { k: 'exp', gen: 50, v: 180 }, { k: 'exp', gen: 90, v: 120 }, go('jy4_done')], onFail: [{ k: 'gold', v: -1500 }, go('jy4_fail')], doneText: '城门换上了“过门不税”的牌子。', failText: '商队只好绕路。' }),
-    q({ id: 'jy5a', layer: 'main', title: '终章 · 以商为国', desc: '六年之内，使四座城的商业达到 520，且同时与两家停战（最早于受命一年半后结算，届时须全部具备）。若天下势力已不足，金库满 40000 亦可。', objectives: [{ t: 'citiesStat', key: 'commerce', v: 520, n: 4 }, { t: 'truces', n: 2 }], alt: [{ t: 'gold', v: 40000 }], minDays: 540, days: 2160, onDone: [go('jy_end_a')], onFail: [go('jy_end_f')], doneText: '车辙连着车辙。', failText: '上了门板。' }),
+    q({ id: 'jy5a', layer: 'main', title: '终章 · 以商为国', desc: '六年之内，使三座城的商业达到 520，且同时与两家停战（最早于受命一年半后结算，届时须全部具备）。若天下势力已不足，金库满 40000 亦可。', objectives: [{ t: 'citiesStat', key: 'commerce', v: 520, n: 3 }, { t: 'truces', n: 2 }], alt: [{ t: 'gold', v: 40000 }], minDays: 540, days: 2160, onDone: [go('jy_end_a')], onFail: [go('jy_end_f')], doneText: '车辙连着车辙。', failText: '上了门板。' }),
     q({ id: 'jy5b', layer: 'main', title: '终章 · 金甲之国', desc: '六年之内，占有至少 7 座城池，且较受命时再拓 3 城。', objectives: [{ t: 'cities', n: 7, plus: 3 }], days: 2160, onDone: [go('jy_end_b')], onFail: [go('jy_end_f')], doneText: '买卖契上盖了国印。', failText: '上了门板。' }),
     q({ id: 'jyp1', layer: 'personal', title: '钮长戈《十九个名字》', desc: '钮长戈亲自击破 700 名敌兵。', objectives: [{ t: 'kills', gen: 20, n: 700 }], days: 420, startAfterDays: 90, requires: 20,
       onStart: [go('jyp1_s')], onDone: [{ k: 'exp', gen: 20, v: 260 }, { k: 'loyalty', gen: 20, v: 12 }, { k: 'gold', v: -500 }, go('jyp1_d')], onFail: [{ k: 'loyalty', gen: 20, v: -6 }, go('jyp1_f')], doneText: '钱送到了十八家。', failText: '还差六家。' }),

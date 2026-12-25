@@ -7,7 +7,8 @@ import { RUMORS } from '../src/data/story/rumors';
 import { SCENARIOS } from '../src/data/scenarios';
 import { FACTIONS } from '../src/data/factions';
 import { CAST } from '../src/data/lore';
-import { finishScene, monthlyStory, questViews, resolveScene, startQuest, tickQuests } from '../src/core/quests';
+import { cityCap, cityDef } from '../src/core/world';
+import { finishScene, monthlyStory, pickTarget, questViews, resolveScene, startQuest, tickQuests } from '../src/core/quests';
 import { advanceDay, resolveAllAuto } from '../src/core/game';
 import { deserialize, serialize } from '../src/core/save';
 import { SAVE_VERSION } from '../src/core/types';
@@ -146,6 +147,51 @@ describe('前提不成立时仍讲得通', () => {
       expect(other, `${q.id} 只有一条路`).toBe(true);
     }
   });
+});
+
+describe('任务门槛不超过规则上限', () => {
+  it('城防/农业/商业目标都在开局城池的上限之内（小城 400、中城 650、大城 1000）', () => {
+    const bad: string[] = [];
+    for (const [sc, x] of SCENARIOS.entries()) for (const f of x.factions) for (const q of STORY_OF[f]!.quests) {
+      const s = mkGame(sc, f); const mine = s.cities.filter((c) => c.owner === f); const cap = (id: number) => cityCap(cityDef(id).size);
+      const ok = (c: Cond): boolean => {
+        if (c.t === 'citiesStat') return mine.filter((m) => cap(m.id) >= c.v).length >= c.n;
+        if (c.t === 'stat' && c.key !== 'loyalty') { const id = c.city === -1 ? pickTarget(s, q.target!) : c.city; return cap(id) >= c.v; }
+        if (c.t === 'fac') return mine.filter((m) => cityDef(m.id).size !== 'S' || c.lv <= 2).length >= c.n;
+        return true;
+      };
+      if (!q.objectives.every(ok) && !(q.alt ?? []).some((c) => (c.t === 'citiesStat' || c.t === 'fac' || c.t === 'stat') && ok(c))) bad.push(`${x.name} ${q.title}`);
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('结局逐一可达', () => {
+  for (const st of STORIES) for (const e of st.endings) {
+    it(`${FACTIONS[st.faction]!.name}：${e.name}`, () => {
+      const f = st.faction; const endScene = st.scenes.find((x) => (x.effects ?? []).some((z) => z.k === 'ending' && z.id === e.id))!;
+      const q = st.quests.find((x) => x.layer === 'main' && [...(e.code === 3 ? x.onFail : x.onDone)].some((z) => z.k === 'scene' && z.id === endScene.id))!;
+      expect(q, '有终章通向此结局').toBeDefined();
+      const s = mkGame(SCENARIOS.findIndex((x) => x.factions.includes(f)), f); s.story.started = 1;
+      const run = startQuest(s, q.id)!;
+      if (e.code === 3) { for (const c of s.cities) if (c.owner === f) { c.loyalty = 20; c.food = 0; } s.absDay = run.deadlineAbs; }
+      else {
+        let n = 0; for (const c of s.cities) if (n++ < 34) c.owner = f; // 夹具：把终章要求的局面直接摆出来
+        for (const c of s.cities) if (c.owner === f) { c.loyalty = 96; c.food += 4000; c.gold += 3000; c.farm = 900; c.commerce = 900; }
+        for (const o of s.factions) if (o.id !== f && o.alive) { s.factions[f]!.truce[o.id] = 1e9; o.truce[f] = 1e9; }
+        tickQuests(s);
+        if (q.keep || q.minDays) expect(run.status, '须经得起时间').toBe('active');
+        s.absDay = q.keep ? run.deadlineAbs : run.startAbs + (q.minDays ?? 0) + 1;
+      }
+      tickQuests(s);
+      expect(run.status).toBe(e.code === 3 ? 'failed' : 'done');
+      const ps = s.pendingScenes.shift()!; expect(ps.id).toBe(endScene.id);
+      finishScene(s, ps.id, null, ps.ctx);
+      expect(s.story.ending).toBe(e.code); expect(s.story['end_' + e.id]).toBe(1);
+      // 有结局之后不再派发新的主线
+      monthlyStory(s); expect(s.quests.filter((x) => x.status === 'active' && questDef(x.def)?.layer === 'main').length).toBe(0);
+    });
+  }
 });
 
 describe('章节不会并行', () => {

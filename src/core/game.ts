@@ -48,7 +48,8 @@ function monthlyStep(s: GameState, autopilot: Autopilot): void {
   processEvents(s);
   monthlyStory(s);
   const after = s.cities.map((c) => c.owner).join(',');
-  s.flags['stagnation'] = before === after && s.armies.length === 0 ? (s.flags['stagnation'] ?? 0) + 1 : before === after ? s.flags['stagnation'] ?? 0 : 0;
+  // 天下久无易手则诸侯思动：城池一个月未易主便累积一月（内线调兵不算打破僵局）
+  s.flags['stagnation'] = before === after ? (s.flags['stagnation'] ?? 0) + 1 : 0;
   void ownerCities;
 }
 

@@ -48,7 +48,7 @@ npm run preview      # 预览 dist/：http://localhost:4173
 ## 测试
 
 ```bash
-npm test             # 单测 + 无界面 AI 模拟 + 主线模拟（两核约 8 分钟，可用 --shard 分片）
+npm test             # 单测 + 无界面 AI 模拟 + 主线模拟（两核约 20 分钟，可用 --shard 分片）
 npm run e2e          # Playwright 端到端（需先 build）
 ```
 

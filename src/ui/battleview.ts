@@ -268,6 +268,7 @@ export class BattleView {
     return { P: (y, dx = 0, up = 0) => [this.X(gate.x + dx, y), this.Y(y) - up], h, walk: 26, side, y0: -34, y1: FIELD_H + 34, gateY: gate.y, k: this.sc, color: FACTIONS[this.battle.setup.sides[this.battle.setup.siege!.defenderSide].faction]!.color, snow: this.look().scenery === 'snow' ? 1 : 0 };
   }
   buildBg(): void {
+    this.warmQ = null;
     const [c, g] = this.layer();
     const gate = this.battle.gate; const siege = this.battle.setup.siege;
     paintBackdrop(g, { W: this.W, H: this.H, horizon: this.fy0 - (this.look().scenery === 'river' ? 74 : 44), top: this.fy0 - 14, bottom: this.Y(FIELD_H), look: this.look(), seed: (this.battle.setup.seed % 9973) + 3, sc: this.sc },
@@ -313,6 +314,7 @@ export class BattleView {
     } else if (!this.done) {
       this.finish();
     }
+    this.warm();
     this.draw(this.paused ? 1 : this.acc / STEP);
     this.updateHud();
     this.cost = this.cost * 0.9 + (performance.now() - tStart) * 0.1;
@@ -512,6 +514,22 @@ export class BattleView {
       g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, this.W, this.H);
       g.fillStyle = '#ffe28a'; g.font = 'bold 36px "Microsoft YaHei","Noto Sans CJK SC",sans-serif'; g.textAlign = 'center'; g.fillText('已暂停（空格继续）', this.W / 2, this.H * 0.18);
     }
+  }
+
+  /** 预热精灵帧：接敌前分摊到每帧几毫秒，避免交战瞬间集中生成而掉帧 */
+  private warmQ: Array<() => void> | null = null;
+  private warm(): void {
+    if (!this.warmQ) {
+      const q: Array<() => void> = []; const b = this.battle;
+      for (const [kind, n] of [['walk', 6], ['idle', 2], ['attack', 4], ['hit', 1], ['fall', 3], ['flee', 6]] as const) for (const g of b.groups) {
+        if (g.status === 'done') continue;
+        const col = FACTIONS[b.setup.sides[g.side].faction]!.color; const dir = (g.side === 0 ? 1 : -1) * (kind === 'flee' ? -1 : 1) as 1 | -1; const lv = g.slot >= 0 ? g.slot : 1; const unit = g.gen.unit === 7 ? 9 : g.gen.unit;
+        const res = Math.round(this.sc * 0.88 * (0.9 + lv * 0.07) * this.dpr * 100) / 100;
+        for (let f = 0; f < n; f++) for (let v = 0; v < 3; v++) q.push(() => { sprite(unit, col, { kind, frame: f }, dir, null, v, res); });
+      }
+      this.warmQ = q.reverse();
+    }
+    const t0 = performance.now(); while (this.warmQ.length && performance.now() - t0 < 4) this.warmQ.pop()!();
   }
 
   /** 倒下者留在战场上：画进背景层，不再逐帧重绘 */

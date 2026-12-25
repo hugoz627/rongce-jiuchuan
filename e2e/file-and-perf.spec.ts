@@ -17,6 +17,8 @@ test('单文件 HTML 用 file:// 打开可正常进入游戏，控制台无报�
 test('400+ 士兵同屏战斗的帧率', async ({ page }, info) => {
   await startGame(page, 2, 0);
   await stageBattle(page, 'siege');
+  // 夹具：双方各三将、每将 2000 兵，全部同时在场
+  await page.evaluate(() => { const s = (window as any).__rongce.app.state; const a = s.armies.find((x: any) => x.faction === s.player); const t = a.path[a.path.length - 1]; const eo = s.cities[t].owner; for (const id of a.generals.splice(3)) { s.generals[id].armyId = -1; s.generals[id].loc = a.origin; } const d = s.generals.filter((g: any) => g.status === 'active' && g.faction === eo && g.loc === t); const away = s.cities.find((c: any) => c.owner === eo && c.id !== t); d.slice(3).forEach((g: any) => { if (away) g.loc = away.id; else g.troops = 0; }); for (const id of a.generals) s.generals[id].troops = 2000; for (const g of d.slice(0, 3)) g.troops = 2000; s.cities[t].reserve = 0; });
   await page.evaluate(() => (window as any).__rongce.app.setSpeed(8));
   await expect(page.locator('#btn-command')).toBeVisible({ timeout: 60000 });
   await page.click('#btn-command');

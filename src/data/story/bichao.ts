@@ -21,7 +21,7 @@ export const bichao: FactionStory = {
     ], { banner: '主线《九港》', effects: [begin('bc1b')] }),
     scene('bc1_done', '满舱', [
       [N, '春货出海，满舱去，满舱回。码头上堆不下，有人把咸鱼晾到了议事厅的屋顶上。'],
-      [123, '叔父，厅里也是咸鱼味。'],
+      [123, '舅父，厅里也是咸鱼味。'],
       [R, '挺好。比去年的火药味强。'],
     ], { effects: [go('bc2')] }),
     scene('bc1_back', '灯是自家的', [
@@ -140,12 +140,12 @@ export const bichao: FactionStory = {
     ], { banner: '个人任务 · 台砚《龙骨》' }),
     scene('bcp2_d', '沉得很慢', [[112, '试了。凿了六个洞，沉了两个时辰。水手在上面打完了一圈牌才走。']]),
     scene('bcp2_f', '沉得不够慢', [[112, '三刻钟就沉了。人都会水，没事。船尾那块木头我认得，得换。']]),
-    scene('bcp3_s', '叔父的船', [
-      [123, '叔父十二岁就出海了。我二十多了，他还让我在岸上数绳子。我想带一次兵。'],
+    scene('bcp3_s', '舅父的船', [
+      [123, '舅父十二岁就出海了。我二十多了，他还让我在岸上数绳子。我想带一次兵。'],
       [R, '绳子数清楚了？'],
       [123, '四百零六根。有三根快断了，我换了。'],
       [R, '……去吧。'],
-    ], { banner: '个人任务 · 单怀义《叔父的船》' }),
+    ], { banner: '个人任务 · 单怀义《舅父的船》' }),
     scene('bcp3_d', '四百零七根', [[123, '回来了。带回来一根新的，算四百零七。']]),
     scene('bcp3_f', '数绳子', [[123, '我接着数绳子。这回数得更仔细。']]),
   ],
@@ -169,11 +169,11 @@ export const bichao: FactionStory = {
       onDone: [{ k: 'cityLoyalty', v: 6 }, { k: 'gold', v: 1500 }, go('bc4_done')], onFail: [{ k: 'cityLoyalty', v: -5 }, go('bc4_fail')], doneText: '接济到了。', failText: '船到得太迟。' }),
     q({ id: 'bc5a', layer: 'main', title: '终章 · 九港一线', desc: '六年之内，占有九港（冰河堡、极昼城、临渊城、东极港、碧潮港、望海城、沧浪港、蜃楼城、琉璃港）中的 7 座（最早于受命一年半后结算，届时须全部具备）。', objectives: [{ t: 'ownSet', cities: PORTS, n: 7, name: '九港' }], minDays: 540, days: 2160, onDone: [go('bc_end_a')], onFail: [go('bc_end_f')], doneText: '港灯连成一线。', failText: '潮退了。' }),
     q({ id: 'bc5b', layer: 'main', title: '终章 · 同舟', desc: '六年之内占有 6 城，同时与两家停战，且各城民忠不低于 68（最早于受命一年半后结算，届时须全部具备）。若天下势力已不足，占有 11 城亦可。', objectives: [{ t: 'cities', n: 6 }, { t: 'truces', n: 2 }, { t: 'allLoyalty', v: 68 }], alt: [{ t: 'cities', n: 11 }], minDays: 540, days: 2160, onDone: [go('bc_end_b')], onFail: [go('bc_end_f')], doneText: '一港有难，八港出船。', failText: '潮退了。' }),
-    q({ id: 'bcp1', layer: 'personal', title: '赫连霜《守更人》', desc: '使{city}的城防达到 420。', target: { mode: 'own', prefer: [22, 15, 14] }, objectives: [{ t: 'stat', city: -1, key: 'wall', v: 420 }], alt: [{ t: 'citiesStat', key: 'wall', v: 420, n: 2 }], days: 420, startAfterDays: 90, requires: 97,
+    q({ id: 'bcp1', layer: 'personal', title: '赫连霜《守更人》', desc: '使{city}的城防达到 420。', target: { mode: 'own', prefer: [22, 14, 7] }, objectives: [{ t: 'stat', city: -1, key: 'wall', v: 420 }], alt: [{ t: 'citiesStat', key: 'wall', v: 420, n: 2 }], days: 420, startAfterDays: 90, requires: 97,
       onStart: [go('bcp1_s')], onDone: [{ k: 'exp', gen: 97, v: 240 }, { k: 'loyalty', gen: 97, v: 10 }, go('bcp1_d')], onFail: [go('bcp1_f')], doneText: '墙上多了一把椅子。', failText: '石头没凑齐。' }),
     q({ id: 'bcp2', layer: 'personal', title: '台砚《龙骨》', desc: '建成一座二级工坊。', objectives: [{ t: 'fac', kind: 'forge', lv: 2, n: 1 }], days: 420, startAfterDays: 180, requires: 112,
       onStart: [go('bcp2_s')], onDone: [{ k: 'exp', gen: 112, v: 240 }, { k: 'loyalty', gen: 112, v: 10 }, { k: 'reserve', v: 600 }, go('bcp2_d')], onFail: [go('bcp2_f')], doneText: '沉了两个时辰，人都走了。', failText: '沉得不够慢。' }),
-    q({ id: 'bcp3', layer: 'personal', title: '单怀义《叔父的船》', desc: '单怀义亲自击破 450 名敌兵。', objectives: [{ t: 'kills', gen: 123, n: 450 }], days: 480, startAfterDays: 240, requires: 123,
+    q({ id: 'bcp3', layer: 'personal', title: '单怀义《舅父的船》', desc: '单怀义亲自击破 450 名敌兵。', objectives: [{ t: 'kills', gen: 123, n: 450 }], days: 480, startAfterDays: 240, requires: 123,
       onStart: [go('bcp3_s')], onDone: [{ k: 'exp', gen: 123, v: 260 }, { k: 'loyalty', gen: 123, v: 10 }, go('bcp3_d')], onFail: [go('bcp3_f')], doneText: '第四百零七根绳子。', failText: '接着数绳子。' }),
   ],
   endings: [{ id: 'bc_line', faction: 5, code: 1, name: '九港一线' }, { id: 'bc_pact', faction: 5, code: 2, name: '同舟' }, { id: 'bc_lost', faction: 5, code: 3, name: '退潮' }],

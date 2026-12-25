@@ -9,7 +9,7 @@
 | `npm run dev` | 开发服务器 |
 | `npm run typecheck` | `tsc --noEmit`（strict） |
 | `npm run lint` | ESLint（flat config） |
-| `npm test` | Vitest：单测 + 无界面模拟 + 主线模拟（两核机器约 8 分钟；可用 `npx vitest run --shard=1/3` 分片并行） |
+| `npm test` | Vitest：单测 + 无界面模拟 + 主线模拟（两核机器约 20 分钟；CI 用 `--shard=i/5` 分五片并行） |
 | `npm run build` | 类型检查 + `dist/`（多文件，需 HTTP 服务）+ `dist-single/index.html`（单文件，可 file:// 直接打开） |
 | `npm run preview` | 预览 `dist/`（端口 4173，e2e 使用） |
 | `npm run e2e` | Playwright 端到端（需先 `npm run build`） |

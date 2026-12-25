@@ -240,7 +240,7 @@ const QUESTS: QuestDef[] = [
     onStart: [{ k: 'scene', id: 'p2_start' }], onDone: [{ k: 'exp', gen: 11, v: 300 }, { k: 'loyalty', gen: 11, v: 15 }, { k: 'gold', v: 1500 }, { k: 'scene', id: 'p2_done' }], onFail: [{ k: 'loyalty', gen: 11, v: -6 }, { k: 'scene', id: 'p2_fail' }], doneText: '旧账已清。', failText: '未能了结。' }),
   mk({ id: 'p3', layer: 'personal', title: '窦映雪《映雪》', desc: '令窦映雪出任太守，并使她所守之城城防达到 520 以上（可修筑城防）。', objectives: [{ t: 'govStat', gen: 12, key: 'wall', v: 520 }], days: 300, startAfterDays: 180, requires: 12,
     onStart: [{ k: 'scene', id: 'p3_start' }], onDone: [{ k: 'exp', gen: 12, v: 220 }, { k: 'loyalty', gen: 12, v: 10 }, { k: 'truce', faction: 9, months: 6 }, { k: 'scene', id: 'p3_done' }], onFail: [{ k: 'loyalty', gen: 12, v: -5 }, { k: 'scene', id: 'p3_fail' }], doneText: '师父来信，赞她城墙牢固。', failText: '城防未成。' }),
-  mk({ id: 'p4', layer: 'personal', title: '阮清规《粮道图》', desc: '阮清规要编九川粮道图，先须使至少三座己方城池的农业达到 480 以上。', objectives: [{ t: 'citiesStat', key: 'farm', v: 480, n: 3 }], days: 360, startAfterDays: 90, requires: 13,
+  mk({ id: 'p4', layer: 'personal', title: '阮清规《粮道图》', desc: '阮清规要编九川粮道图，先须使至少三座己方城池的农业达到 380 以上。', objectives: [{ t: 'citiesStat', key: 'farm', v: 380, n: 3 }], days: 360, startAfterDays: 90, requires: 13,
     onStart: [{ k: 'scene', id: 'p4_start' }], onDone: [{ k: 'exp', gen: 13, v: 250 }, { k: 'loyalty', gen: 13, v: 10 }, { k: 'gold', v: 1000 }, { k: 'scene', id: 'p4_done' }], onFail: [{ k: 'loyalty', gen: 13, v: -5 }, { k: 'scene', id: 'p4_fail' }], doneText: '粮道图成。', failText: '农事未立。' }),
 ];
 

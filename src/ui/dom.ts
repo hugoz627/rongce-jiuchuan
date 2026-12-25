@@ -49,6 +49,7 @@ export function modal(root: HTMLElement, title: string, body: Child, opts: { wid
 export function toast(root: HTMLElement, text: string, err = false): void {
   let wrap = root.querySelector('.toast-wrap') as HTMLElement | null;
   if (!wrap) { wrap = h('div', { class: 'toast-wrap' }); root.appendChild(wrap); }
+  while (wrap.childElementCount >= 5) wrap.firstElementChild!.remove(); // 至多同时五条
   const t = h('div', { class: 'toast' + (err ? ' err' : ''), role: 'status' }, text);
   wrap.appendChild(t);
   setTimeout(() => t.remove(), err ? 5200 : 3200);

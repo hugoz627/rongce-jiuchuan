@@ -15,8 +15,9 @@ test('连续推进 3 年：事件、AI 战争、对话框切换均无报错', as
     if (year - startYear >= 3) break;
     const acted = await page.evaluate(() => {
       const q = (s: string) => document.querySelector(s) as HTMLElement | null;
-      const b = q('#btn-quickresolve') ?? q('#btn-result-ok') ?? q('[data-modal-id="choice"] button') ?? q('#btn-battle-done');
+      const b = q('#btn-quickresolve') ?? q('#btn-result-ok') ?? q('[data-modal-id="choice"] button') ?? q('#btn-battle-done') ?? q('.scene-choice');
       if (b) { b.click(); return true; }
+      if (q('#scene')) { window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); return true; }
       if (q('#endscreen')) return false;
       return false;
     });
