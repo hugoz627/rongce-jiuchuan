@@ -70,7 +70,8 @@ export class BattleView {
   private corpses = 0;
   private slowT = 0;
   private shown = 0;
-  private capped = false;
+  /** 本机跑得动的最高像素倍率；降过一次后，本次游玩的后续战斗直接沿用 */
+  static maxDpr = 2;
 
   constructor(root: HTMLElement, battle: Battle, opts: BattleOpts) {
     this.battle = battle;
@@ -241,7 +242,7 @@ export class BattleView {
     this.W = window.innerWidth;
     this.H = window.innerHeight - 56;
     const want = this.opts.quality === 'high' ? 2 : this.opts.quality === 'medium' ? 1.5 : 1;
-    this.dpr = this.capped ? 1 : Math.min(want, Math.max(1, window.devicePixelRatio || 1));
+    this.dpr = Math.min(want, BattleView.maxDpr, Math.max(1, window.devicePixelRatio || 1));
     this.canvas.width = Math.round(this.W * this.dpr);
     this.canvas.height = Math.round(this.H * this.dpr);
     this.canvas.style.width = this.W + 'px';
@@ -319,9 +320,7 @@ export class BattleView {
     this.updateHud();
     this.cost = this.cost * 0.9 + (performance.now() - tStart) * 0.1;
     (window as any).__battleCost = this.cost;
-    // 机器吃力时自动降回单倍像素，保证流畅
-    this.shown += dtReal;
-    if (!this.capped && this.dpr > 1 && this.shown > 2) { this.slowT = this.cost > 15 ? this.slowT + dtReal : 0; if (this.slowT > 2.5) { this.capped = true; this.resize(); } }
+    this.adapt(dtReal);
     this.raf = requestAnimationFrame((t) => this.loop(t));
   }
 
@@ -378,7 +377,7 @@ export class BattleView {
     // 双方兵力条
     const rem = (side: 0 | 1) => {
       let t = 0;
-      for (const g of b.groups) if (g.side === side) { if (g.status === 'queued') t += g.gen.troops; else if (g.status === 'active') for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) t += (e.hp / e.maxHp) * b.per; }
+      for (const g of b.groups) if (g.side === side) { if (g.status === 'queued') t += g.gen.troops; else if (g.status === 'active') for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) t += (e.hp / e.maxHp) * g.per; }
       return t;
     };
     clear(this.hudBars);
@@ -395,7 +394,7 @@ export class BattleView {
       c.root.classList.toggle('sel', gi === this.selected);
       c.root.style.opacity = g.status === 'done' ? '0.35' : g.status === 'queued' ? '0.7' : '1';
       let troops = 0;
-      for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) troops += (e.hp / e.maxHp) * b.per;
+      for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) troops += (e.hp / e.maxHp) * g.per;
       if (g.status === 'queued') troops = g.gen.troops;
       const state = g.status === 'queued' ? '待命出战' : g.status === 'done' ? '已退出' : g.routed ? '溃败' : '';
       c.troops.textContent = `兵${Math.round(troops)}/${g.startTroops} 气${Math.round(g.morale)} ${state}${g.heroDown ? ' 将倒' : g.heroFled ? ' 将退' : ''}`;
@@ -514,6 +513,15 @@ export class BattleView {
       g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, this.W, this.H);
       g.fillStyle = '#ffe28a'; g.font = 'bold 36px "Microsoft YaHei","Noto Sans CJK SC",sans-serif'; g.textAlign = 'center'; g.fillText('已暂停（空格继续）', this.W / 2, this.H * 0.18);
     }
+  }
+
+  /** 自适应画质：以真实帧间隔为准，持续低于约 57 帧就降一级像素倍率（2 → 1.5 → 1） */
+  private adapt(dt: number): void {
+    this.shown += dt;
+    if (this.dpr <= 1 || this.shown < 1.2 || document.hidden) return;
+    this.slowT = Math.max(0, this.slowT + (dt > 0.0205 ? dt : -dt * 0.35));
+    if (this.slowT < 0.7) return;
+    BattleView.maxDpr = this.dpr > 1.5 ? 1.5 : 1; this.slowT = 0; this.shown = 0.4; this.resize();
   }
 
   /** 预热精灵帧：接敌前分摊到每帧几毫秒，避免交战瞬间集中生成而掉帧 */

@@ -9,6 +9,7 @@ export const FIELD_H = 380;
 export const MAX_ACTIVE = 3;
 export const BATTLE_TIME_LIMIT = 260;
 export const DYING_TIME = 1.1;
+const JOUST = 50; // 骑兵对冲时额外的交手距离
 export type Order = 'advance' | 'hold' | 'fallback' | 'charge' | 'flee';
 export type HeroOrder = 'follow' | 'duel' | 'hold' | 'retreat';
 export type Terrain = 'plain' | 'forest' | 'hill' | 'river';
@@ -72,6 +73,8 @@ export interface Ent {
   sx: number; sy: number; // 阵位：相对阵心，sx 向后为正
   face: 1 | -1; // 朝向
   fighting: boolean; // 正与人交手（离开阵位）
+  blocked: boolean; // 身前的敌人已被同袍围满，暂守阵位
+  eng: number; engN: number; // 正在围攻我的近战敌人数（上一步 / 本步累计）
 }
 
 export interface Group {
@@ -106,6 +109,7 @@ export interface Group {
   idleT: number; // 接敌却无人可打的时长
   cohesion: number; // 队伍跟不上时放慢
   lastRefit: number;
+  nearCav: boolean; // 最近之敌是否骑兵
   busy: number; // 正在交手者所占比例
   fdir: 1 | -1; // 阵面朝向：两军错身而过后须转身
 }
@@ -167,7 +171,7 @@ export class Battle {
     this.setup = setup;
     this.rng = new Rng(setup.seed);
     this.aiSide = [!setup.sides[0].player, !setup.sides[1].player];
-    const total = setup.sides[0].generals.concat(setup.sides[1].generals).reduce((a, g) => a + g.troops, 0);
+    const total = setup.sides[0].generals.concat(setup.sides[1].generals).reduce((a, g) => a + g.troops / weightOf(g.unit), 0);
     this.per = Math.max(10, Math.ceil(total / 520));
     this.k = this.per / 10;
     const t = setup.terrain;
@@ -179,9 +183,9 @@ export class Battle {
       setup.sides[side].generals.forEach((gen) => {
         const g: Group = {
           idx: this.groups.length, side, gen, status: 'queued', slot: -1, order: 'advance', heroOrder: 'follow', morale: 70 + Math.min(20, (gen.lv + gen.wu / 10) * 0.8) + (gen.moraleBonus ?? 0),
-          routed: false, hero: null, ents: [], per: this.per, startTroops: gen.troops, sprites0: 0, kills: 0, heroKills: 0,
+          routed: false, hero: null, ents: [], per: this.per * weightOf(gen.unit), startTroops: gen.troops, sprites0: 0, kills: 0, heroKills: 0,
           mp: gen.maxMp * 0.6, maxMp: gen.maxMp, cds: gen.skills.map(() => 0), heroDown: false, heroFled: false, enterT: 0,
-          ax: 0, ay: 0, half: 60, near: 9999, nearY: FIELD_H / 2, thinkT: 0, refitT: 0, idleT: 0, cohesion: 1, busy: 0, lastRefit: 0, fdir: side === 0 ? 1 : -1,
+          ax: 0, ay: 0, half: 60, near: 9999, nearY: FIELD_H / 2, thinkT: 0, refitT: 0, idleT: 0, cohesion: 1, nearCav: false, busy: 0, lastRefit: 0, fdir: side === 0 ? 1 : -1,
         };
         this.groups.push(g);
       });
@@ -218,7 +222,7 @@ export class Battle {
     const gen = g.gen;
     const u = UNITS[gen.unit]!;
     const fm = FORMATIONS[gen.formation] ?? FORMATIONS[0]!;
-    const n = Math.ceil(gen.troops / this.per);
+    const n = Math.ceil(gen.troops / g.per);
     g.sprites0 = n;
     const siege = this.setup.siege;
     const isDef = siege && siege.defenderSide === g.side;
@@ -231,15 +235,16 @@ export class Battle {
     // 阵心（最前一列的中点）
     let baseX: number;
     if (isDef && this.gate) baseX = this.gate.x - dir * (onWall ? 8 : 46);
-    else if (initial) baseX = g.side === 0 ? Math.max(90, depth + 30) : FIELD_W - Math.max(90, depth + 30);
+    else if (initial) baseX = g.side === 0 ? Math.max(90, Math.min(420, depth + 30)) : FIELD_W - Math.max(90, Math.min(420, depth + 30));
     else baseX = g.side === 0 ? -20 : FIELD_W + 20;
     g.ax = baseX; g.ay = midY; g.half = pos.reduce((m, p) => Math.max(m, Math.abs(p.y)), 20) + 6;
     const tm = this.terrainMods;
-    const atkMul = (1 + (gen.wu - 60) / 200 + gen.lv * 0.005 + (gen.atkMul ?? 0)) * fm.atk * (u.cavalry ? tm.cavAtk : 1) * (u.ranged ? tm.rangedAtk * 0.8 : 1); // 列阵行进较慢，远程伤害相应下调
+    // 骑兵一个单位顶两倍人数，火力更集中，攻击折为八成以维持相克关系
+    const atkMul = (1 + (gen.wu - 60) / 200 + gen.lv * 0.005 + (gen.atkMul ?? 0)) * fm.atk * (u.cavalry ? tm.cavAtk * 0.8 : 1) * (u.ranged ? tm.rangedAtk * 0.8 : 1); // 列阵行进较慢，远程伤害相应下调
     const defMul = (1 + (gen.zhi - 60) / 300 + (gen.defMul ?? 0)) * fm.def * tm.def;
     const spdMul = fm.spd * tm.spd * (u.cavalry ? tm.cavSpd : 1) * (1 + gen.spdBonus / 100);
     const rangeMul = u.ranged ? tm.rangedRange : 1;
-    const k = this.k;
+    const k = g.per / 10;
     for (let i = 0; i < n; i++) {
       const p = pos[i]!;
       const x = baseX - dir * p.x + (this.rng.next() - 0.5) * 2;
@@ -273,7 +278,7 @@ export class Battle {
       range: u.range * rangeMul, cd: u.cd, cdLeft: this.rng.next() * u.cd, tgt: null, tgtT: this.rng.next() * 0.5, stun: 0, slow: 0, slowT: 0,
       atkUp: 0, atkUpT: 0, defUp: 0, defUpT: 0, spdUp: 0, spdUpT: 0, atkDn: 0, atkDnT: 0, defDn: 0, defDnT: 0, dotP: 0, dotT: 0, ttl: summon ? 20 : 0,
       dead: false, deadT: 0, fled: false, hit: 0, atkAnim: 0, anim: this.rng.next() * 6, heroOrder: 'follow',
-      sx: 0, sy: 0, face: g.side === 0 ? 1 : -1, fighting: false,
+      sx: 0, sy: 0, face: g.side === 0 ? 1 : -1, fighting: false, blocked: false, eng: 0, engN: 0,
     };
   }
 
@@ -328,6 +333,7 @@ export class Battle {
     for (const g of this.groups) if (g.status === 'active') this.moveAnchor(g, dt);
     // 先后手逐步轮换，避免某一方总是后动而占便宜
     this.flip = !this.flip;
+    for (const side of [0, 1] as const) for (const e of alive[side]) { e.eng = e.engN; e.engN = 0; }
     for (const side of this.flip ? ([0, 1] as const) : ([1, 0] as const)) {
       const arr = alive[side];
       for (let i = 0; i < arr.length; i++) this.updateEnt(arr[i]!, dt);
@@ -404,19 +410,19 @@ export class Battle {
     const u = UNITS[g.gen.unit]!;
     g.thinkT -= dt;
     if (g.thinkT <= 0) {
-      g.thinkT = 0.3;
+      g.thinkT = u.cavalry ? 0.12 : 0.3;
       let dir: 1 | -1 = g.fdir;
       let best = Infinity; let by = g.ay; let bx = g.ax + dir * 100; let lag = 0; let n = 0; let busy = 0;
       for (const f of this.alive[1 - g.side]) {
         if (f.dead || f.fled) continue;
         const dx = Math.abs(f.x - g.ax); const dy = Math.max(0, Math.abs(f.y - g.ay) - g.half * 0.6);
         const d = dx + dy * 2.6; // 先打正面之敌
-        if (d < best) { best = d; by = f.y; bx = f.x; }
+        if (d < best) { best = d; by = f.y; bx = f.x; g.nearCav = this.mounted(f); }
       }
       if ((bx - g.ax) * dir < -70 && !(this.gate && !this.gate.broken)) { dir = -dir as 1 | -1; g.fdir = dir; }
       for (const e of g.ents) { if (e.dead || e.fled || e.isSummon) continue; n++; if (e.fighting) busy++; else lag += Math.abs(g.ax - dir * e.sx - e.x); }
       g.near = best; g.nearY = by; g.busy = n ? busy / n : 0;
-      g.idleT = best < 160 && busy === 0 ? g.idleT + 0.3 : 0;
+      g.idleT = best < 160 && busy === 0 ? g.idleT + g.thinkT : 0;
       g.cohesion = n > 0 && lag / n > 34 ? 0.45 : 1;
     }
     const dir = g.fdir;
@@ -432,9 +438,10 @@ export class Battle {
       if (dist > 0) g.ax -= back * Math.min(dist, spd * 0.8 * dt);
       return;
     }
-    const stop = u.ranged ? u.range * 0.82 : 8;
+    const stop = u.ranged ? u.range * 0.82 : u.cavalry && g.nearCav ? JOUST + 10 : u.cavalry ? 20 : 12; // 骑兵相遇，阵线停在矛距之外
     let v = order === 'charge' ? spd * 1.25 : spd;
-    if (g.near < stop + 26) v = u.ranged || g.busy > 0.3 ? 0 : v * 0.35; // 前列已接战则后列止步，不往人堆里挤
+    if (g.near < stop && u.cavalry && g.nearCav) v = 0;
+    else if (g.near < stop + 26) v = u.ranged || g.busy > 0.3 ? 0 : v * 0.35; // 前列已接战则后列止步，不往人堆里挤
     let nx = g.ax + dir * v * dt;
     const gate = this.gate;
     if (gate && !gate.broken && g.side === gate.attSide) {
@@ -515,7 +522,7 @@ export class Battle {
     if (e.spdUpT > 0) { e.spdUpT -= dt; if (e.spdUpT <= 0) e.spdUp = 0; }
     if (e.atkDnT > 0) { e.atkDnT -= dt; if (e.atkDnT <= 0) e.atkDn = 0; }
     if (e.defDnT > 0) { e.defDnT -= dt; if (e.defDnT <= 0) e.defDn = 0; }
-    if (e.dotT > 0) { e.dotT -= dt; this.damage(null, e, e.dotP * dt, 0, (1 - e.side) as 0 | 1, true); if (e.dead) return; }
+    if (e.dotT > 0) { e.dotT -= dt; this.damage(null, e, e.dotP * this.mass(e) * dt, 0, (1 - e.side) as 0 | 1, true); if (e.dead) return; }
     e.cdLeft -= dt;
     if (e.stun > 0) { e.stun -= dt; return; }
 
@@ -546,7 +553,10 @@ export class Battle {
       e.tgtT = 0.35 + this.rng.next() * 0.25;
     }
     const t = e.tgt;
-    const reach = e.range + (e.isHero ? 4 : 2);
+    if (t && e.range < 60) t.engN++;
+    // 骑兵对骑兵隔着矛距交手，马头不相叠
+    const joust = t !== null && this.mounted(e) && this.mounted(t) ? JOUST : 0;
+    const reach = e.range + joust + (e.isHero ? 4 : 2);
     let moveX = 0;
     let moveY = 0;
     if (t) {
@@ -555,6 +565,8 @@ export class Battle {
       const d = Math.hypot(dx, dy);
       if (d <= reach) {
         if (e.cdLeft <= 0) this.attack(e, g, t);
+        // 贴得太近便勒马后撤，让出回旋余地
+        if (joust && !e.isHero && Math.abs(dx) < reach * 0.72 && order !== 'charge') moveX = -Math.sign(dx || dirFwd) * spdNow * 0.3 * dt;
       } else if (order !== 'hold' || d < e.range + 90) {
         const stepLen = Math.min(spdNow * dt, Math.max(0, d - reach * 0.9));
         const inv = 1 / (d || 1);
@@ -573,7 +585,7 @@ export class Battle {
         const gx = e.isSummon ? e.x + dirFwd * 20 : g.ax - g.fdir * e.sx;
         const gy = e.isSummon ? e.y : Math.max(10, Math.min(FIELD_H - 10, g.ay + e.sy));
         const dx = gx - e.x; const dy = gy - e.y; const d = Math.hypot(dx, dy);
-        if (d > 1.5) { const v = Math.min(d, spdNow * (d > 30 ? 1.3 : 1.05) * dt); moveX = (dx / d) * v; moveY = (dy / d) * v; }
+        if (d > 1.5 && !(e.blocked && dx * g.fdir > 0)) { const v = Math.min(d, spdNow * (d > 30 ? 1.3 : 1.05) * dt); moveX = (dx / d) * v; moveY = (dy / d) * v; }
       }
     }
     e.fighting = !!t;
@@ -611,9 +623,15 @@ export class Battle {
     e.y = ny;
   }
 
+  /** 该单位代表的人数相对基准的倍数；范围伤害按此折算，免得打在骑兵身上减半 */
+  private mass(e: Ent): number { return e.isHero || e.isSummon ? 1 : this.groups[e.gi]!.per / this.per; }
+  private mounted(e: Ent): boolean { return UNITS[e.unit]!.cavalry; }
+
   private findTarget(e: Ent, g: Group, order: Order): Ent | null {
+    const crowd = !e.isHero && !e.isSummon && e.range < 60 ? (UNITS[e.unit]!.cavalry ? 2 : 4) : 99; // 一个敌人至多容这么多人围攻，其余守住阵位
     const foes = this.alive[1 - e.side];
     let best: Ent | null = null;
+    e.blocked = false;
     let bd = Infinity;
     const u = UNITS[e.unit]!;
     // 士兵只迎击近处之敌，平时守着阵位；残队或久无对手时才自由索敌
@@ -625,6 +643,7 @@ export class Battle {
     for (let i = 0; i < foes.length; i++) {
       const f = foes[i]!;
       if (f.dead || f.fled) continue;
+      if (f !== e.tgt && f.eng >= crowd * (this.mounted(f) && !UNITS[e.unit]!.cavalry ? 2 : 1) + (f.isHero ? 3 : 0)) { if (Math.abs(f.x - e.x) < 74 && Math.abs(f.y - e.y) < 24) e.blocked = true; continue; }
       // 城墙阻挡：近战无法越墙攻击远处敌人（距离判定即可）
       const dx = f.x - e.x;
       const dy = (f.y - e.y) * 1.4;
@@ -662,7 +681,7 @@ export class Battle {
       const foes = this.alive[1 - e.side];
       for (const f of foes) {
         if (f === t || f.dead) continue;
-        if ((f.x - t.x) ** 2 + (f.y - t.y) ** 2 < u.splash * u.splash) this.damage(e, f, dmg * 0.5, u.pierce, e.side, false, true);
+        if ((f.x - t.x) ** 2 + (f.y - t.y) ** 2 < u.splash * u.splash) this.damage(e, f, dmg * 0.5 * this.mass(f), u.pierce, e.side, false, true);
       }
       if (u.id === 8) this.addFx('burst', t.x, t.y, 0, 0, u.splash, 0, 0, '#ff9a4a', 0.4);
     }
@@ -715,15 +734,15 @@ export class Battle {
   private onDeath(att: Ent | null, tgt: Ent, attSide: 0 | 1): void {
     const g = this.groups[tgt.gi]!;
     if (tgt.isHero) this.speeches.push({ gi: tgt.gi, kind: 'fall' });
-    if (!tgt.isSummon) g.morale -= tgt.isHero ? 38 : 0.9 * (10 / this.per) * 1.0 + 0.1;
+    if (!tgt.isSummon) g.morale -= tgt.isHero ? 38 : (0.9 * (10 / this.per) + 0.1) * (g.per / this.per);
     if (att) {
       const ag = this.groups[att.gi]!;
-      if (!tgt.isSummon) { ag.kills += this.per; if (tgt.isHero) ag.heroKills++; }
+      if (!tgt.isSummon) { ag.kills += g.per; if (tgt.isHero) ag.heroKills++; }
       ag.morale = Math.min(100, ag.morale + 0.15);
     } else {
       // 塔/持续伤害：给对方最近 group 记战功
       const ag = this.groups.find((x) => x.side === attSide && x.status === 'active');
-      if (ag && !tgt.isSummon) ag.kills += this.per;
+      if (ag && !tgt.isSummon) ag.kills += g.per;
     }
     if (this.events.length < 40 && this.rng.chance(0.1)) this.events.push(tgt.isHero ? 'herodown' : 'die');
   }
@@ -734,7 +753,7 @@ export class Battle {
 
   /** 邻近分离，避免叠成一团 */
   private separate(): void {
-    const cell = 22;
+    const cell = 58;
     const cols = Math.ceil((FIELD_W + 80) / cell);
     const rows = Math.ceil(FIELD_H / cell) + 2;
     if (this.gridHead.length !== cols * rows) this.gridHead = new Int32Array(cols * rows);
@@ -765,11 +784,12 @@ export class Battle {
             if (j !== i) {
               const o = list[j]!;
               const both = UNITS[e.unit]!.cavalry && UNITS[o.unit]!.cavalry;
-              const dx = (e.x - o.x) * (both ? 0.62 : 1);
-              const dy = (e.y - o.y) * 1.12;
+              const dx = (e.x - o.x) * (both ? 0.44 : 1);
+              const dy = (e.y - o.y) * (both ? (e.side !== o.side ? 1.5 : 1) : 1.12);
               const d2 = dx * dx + dy * dy;
               const big = UNITS[e.unit]!.cavalry || UNITS[o.unit]!.cavalry;
-              const r = e.isHero || o.isHero ? 15 : big ? 14.5 : 12;
+              const hostile = e.side !== o.side; // 两军之间让出一线，交战线看得清
+              const r = hostile && both ? 27 : e.isHero || o.isHero ? 15 : big ? 14.5 : hostile ? 13 : 12;
               if (d2 < r * r) {
                 const d = Math.sqrt(d2) || 0.01;
                 const push = (r - d) * (both ? 0.36 : 0.27);
@@ -936,7 +956,7 @@ export class Battle {
         if (sk.power > 0) {
           const dmg = (base * sk.power * res) / (hits > 1 ? 1 : 1);
           const before = f.hp;
-          this.damage(hero, f, dmg, 0.3, g.side, false, true);
+          this.damage(hero, f, dmg * this.mass(f), 0.3, g.side, false, true);
           healed += Math.max(0, before - Math.max(0, f.hp)) * (sk.lifesteal ?? 0);
         }
         if (sk.stun && !f.dead) f.stun = Math.max(f.stun, sk.stun * (f.isHero ? 0.5 : 1));
@@ -984,7 +1004,7 @@ export class Battle {
       if (g.status === 'queued') { groups++; troops += g.gen.troops; }
       else if (g.status === 'active') {
         groups++;
-        for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) troops += (e.hp / e.maxHp) * this.per;
+        for (const e of g.ents) if (!e.dead && !e.fled && !e.isHero && !e.isSummon) troops += (e.hp / e.maxHp) * g.per;
       }
     }
     return { groups, troops };
@@ -1025,13 +1045,13 @@ export class Battle {
       let troops = 0;
       for (const e of g.ents) {
         if (e.isHero || e.isSummon) continue;
-        if (!e.dead) troops += (e.hp / e.maxHp) * this.per;
+        if (!e.dead) troops += (e.hp / e.maxHp) * g.per;
       }
       // 注意：g.ents 在清理时已去掉久死者，这里用 alive 统计更可靠
       troops = 0;
-      for (const e of this.alive[g.side]) if (e.gi === g.idx && !e.isHero && !e.isSummon && !e.dead) troops += (e.hp / e.maxHp) * this.per;
+      for (const e of this.alive[g.side]) if (e.gi === g.idx && !e.isHero && !e.isSummon && !e.dead) troops += (e.hp / e.maxHp) * g.per;
       // 已逃走（fled）的士兵不在 alive 中，需从 g.ents 取
-      for (const e of g.ents) if (e.fled && !e.isHero && !e.isSummon && !e.dead) troops += (e.hp / e.maxHp) * this.per;
+      for (const e of g.ents) if (e.fled && !e.isHero && !e.isSummon && !e.dead) troops += (e.hp / e.maxHp) * g.per;
       if (g.status === 'queued') troops = g.gen.troops;
       troops = Math.min(g.gen.troops, Math.round(troops));
       const hero = g.hero;
@@ -1085,8 +1105,10 @@ const FY = 13; // 左右间距
 export function formationSlots(layout: Layout, n: number, rng: Rng, wide: [number, number] = [1, 1]): Slot[] {
   return baseSlots(layout, n, rng).map((s) => ({ x: s.x * wide[0], y: s.y * wide[1] }));
 }
-/** 骑兵占地更大 */
-const spread = (u: UnitDef): [number, number] => (u.cavalry ? [1.75, 1.16] : [1, 1]);
+/** 骑兵占地更大：前后一个马身，左右一臂 */
+const spread = (u: UnitDef): [number, number] => (u.cavalry ? [2.75, 1.06] : [1, 1]);
+/** 一个骑兵单位代表两倍人数：战力按倍数折算，单位数减半，马匹才不至于叠在一起 */
+const weightOf = (unit: number): number => (UNITS[unit]!.cavalry ? 2 : 1);
 function baseSlots(layout: Layout, n: number, rng: Rng): Slot[] {
   const out: Slot[] = [];
   const line = (count: number, x: (y: number) => number, dy = FY, shift = 0) => { for (let i = 0; i < count && out.length < n; i++) { const y = (i - (count - 1) / 2) * dy + shift; out.push({ x: x(y), y }); } };

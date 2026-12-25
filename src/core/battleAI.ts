@@ -5,9 +5,9 @@ import { Personality } from '../data/factions';
 
 const DEFAULT_P: Personality = { aggr: 0.5, econ: 0.5, caution: 0.5, recruit: 0.5, mercy: 0.5 };
 
-function groupStrength(_b: Battle, g: Group): number {
+function groupStrength(b: Battle, g: Group): number {
   let s = 0;
-  for (const e of g.ents) if (!e.dead && !e.fled && !e.isSummon) s += e.isHero ? 6 * (e.hp / e.maxHp) : e.hp / e.maxHp;
+  for (const e of g.ents) if (!e.dead && !e.fled && !e.isSummon) s += (e.isHero ? 6 : g.per / b.per) * (e.hp / e.maxHp);
   return s;
 }
 
@@ -28,7 +28,7 @@ export function battleAI(b: Battle, side: 0 | 1, p: Personality = DEFAULT_P): vo
   for (const g of mine) {
     if (g.routed) continue;
     const sA = groupStrength(b, g);
-    const frac = sA / Math.max(1, g.sprites0 + 6);
+    const frac = sA / Math.max(1, (g.sprites0 * g.per) / b.per + 6);
     let order: Order = 'advance';
     if (isDefender && gate && !gate.broken) {
       // 守城：据墙固守；敌军虚弱且我军占优时才出击

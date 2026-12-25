@@ -8,8 +8,8 @@ export const IMG_W = 480;
 export const IMG_H = 640;
 
 let files: Record<string, string> = {};
-// 由 Vite 在构建时展开：多文件版输出独立图片，单文件版内嵌；其他打包环境（立绘实验室）没有此能力，按无图处理
-try { files = import.meta.glob('../assets/portraits/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>; } catch { files = {}; }
+// 由 Vite 在构建时展开：多文件版输出独立图片，单文件版内嵌；其他打包环境（战斗截图脚本）没有此能力，取脚本预先注入的图，没有就按无图处理
+try { files = import.meta.glob('../assets/portraits/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>; } catch { files = (globalThis as { __portraitFiles?: Record<string, string> }).__portraitFiles ?? {}; }
 
 export function indexPortraits(f: Record<string, string>): Map<number, string> {
   const m = new Map<number, string>();
