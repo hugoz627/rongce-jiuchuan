@@ -365,7 +365,7 @@ export function openGeneralPanel(app: AppApi, id: number): ModalHandle {
           h('button', { onclick: () => { troopInp!.value = String(cap); } }, '填满')));
     }
     const u = UNITS[g.unit]!;
-    const info = h('div', { class: 'card' }, h('div', { class: 'dim' }, `当前：${u.name} ${fmt(g.troops)} 人 · ${FORMATIONS[g.formation]!.name}`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `克制：${u.counters.map((c) => UNITS[c]!.name).join('、')}　被克：${UNITS.filter((x) => x.counters.includes(u.id)).map((x) => x.name).join('、')}`));
+    const info = h('div', { class: 'card' }, h('div', { class: 'dim' }, `当前：${u.name} ${fmt(g.troops)} 人 · ${FORMATIONS[g.formation]!.name}`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `克制：${u.counters.map((c) => UNITS[c]!.name).join('、')} 被克：${UNITS.filter((x) => x.counters.includes(u.id)).map((x) => x.name).join('、')}`));
     const actions = canEdit && city ? h('div', { class: 'row' },
       h('button', { onclick: () => res(app, cmdGovernor(s, city.id, g.id), render) }, '任命为太守'),
       h('button', { onclick: () => res(app, cmdReward(s, city.id, g.id, { gold: COST.reward }), render) }, `赏金 ${COST.reward}`)) : null;

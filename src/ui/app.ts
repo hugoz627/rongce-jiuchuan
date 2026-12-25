@@ -88,7 +88,8 @@ export class App implements AppApi {
   closeAllModals(): void { this.root.querySelectorAll('.modal-bg, .coach').forEach((e) => e.remove()); }
 
   startNewGame(scenarioId: number, faction: number, diff: Difficulty): void {
-    const seed = (Date.now() & 0x3fffffff) ^ (scenarioId * 7919);
+    const fixed = (window as any).__rongceSeed as number | undefined; // 测试可固定种子
+    const seed = fixed ?? ((Date.now() & 0x3fffffff) ^ (scenarioId * 7919));
     const s = createGame(scenarioId, faction, diff, seed);
     this.loadState(s);
     if (!this.settings.tutorialDone) this.startTutorial();
@@ -391,7 +392,7 @@ export class App implements AppApi {
   private runBattleView(pb: PendingBattle, setup: ReturnType<typeof buildSetup>, auto: boolean, resolve: () => void): void {
     const s = this.state;
     const battle = new Battle(setup);
-    this.mapView && (this.mapView.hoverCity = -1);
+    if (this.mapView) this.mapView.hoverCity = -1;
     const view = new BattleView(this.root, battle, {
       quality: this.settings.quality, showFps: this.settings.showFps, speed: auto ? 4 : 1, allowAuto: true,
       onDone: (res) => {

@@ -308,7 +308,7 @@ export class BattleView {
     }
     this.draw(this.paused ? 1 : this.acc / STEP);
     this.updateHud();
-    if (!this.done || true) this.raf = requestAnimationFrame((t) => this.loop(t));
+    this.raf = requestAnimationFrame((t) => this.loop(t));
   }
 
   playEvents(): void {

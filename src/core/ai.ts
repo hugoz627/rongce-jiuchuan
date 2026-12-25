@@ -2,13 +2,13 @@
 import { Rng } from './rng';
 import { CityState, GameState, GeneralState } from './types';
 import {
-  absMonth, DIFFICULTY_INFO, effZhi, effWu, generalPower, generalsInCity, ownerCities, rngOf, saveRng, troopCap, unitAvailable, captivesIn,
+  DIFFICULTY_INFO, effZhi, effWu, generalPower, generalsInCity, ownerCities, rngOf, saveRng, troopCap, unitAvailable, captivesIn,
   freeGeneralsIn, cityDef, factionGenerals,
 } from './world';
 import {
   cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
 } from './economy';
-import { dispatchArmy, armyPos, armyTroops } from './campaign';
+import { dispatchArmy, armyTroops } from './campaign';
 import { FACTIONS } from '../data/factions';
 import { NEIGHBORS, CITIES } from '../data/map';
 import { UNITS } from '../data/units';
@@ -64,7 +64,7 @@ export function runAI(s: GameState, f: number, opts: { think?: number } = {}): v
     cityTurn(s, f, c, rng, p);
   }
   // ---- 宝物分配 ----
-  if (fs.stash.length && rng.chance(0.5)) distributeItems(s, f, rng);
+  if (fs.stash.length && rng.chance(0.5)) distributeItems(s, f);
   // ---- 外交：被强敌环伺时求和 ----
   if (rng.chance(0.15 * think)) maybeTruce(s, f, rng);
   // ---- 调兵与协防 ----
@@ -160,7 +160,7 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
   for (const g of idle) if (!g.acted && c.food > 300) cmdTrain(s, c.id, g.id);
 }
 
-function distributeItems(s: GameState, f: number, rng: Rng): void {
+function distributeItems(s: GameState, f: number): void {
   const fs = s.factions[f]!;
   const item = fs.stash[0];
   if (item === undefined) return;
@@ -171,7 +171,6 @@ function distributeItems(s: GameState, f: number, rng: Rng): void {
   cands.sort((a, b) => (def.zhi > def.wu ? b.zhi - a.zhi : b.wu - a.wu) + (a.items[slot]! >= 0 ? 40 : 0) - (b.items[slot]! >= 0 ? 40 : 0));
   const g = cands[0]!;
   cmdReward(s, g.loc, g.id, { item });
-  void rng;
 }
 
 function maybeTruce(s: GameState, f: number, rng: Rng): void {
@@ -267,12 +266,14 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
       const d = cityDefenseWithWall(s, t);
       const ratio = force / d;
       const isPlayer = t.owner === s.player;
-      const era = Math.min(0.45, Math.max(0, (s.year - s.startYear - 6) / 70));
+      const era = Math.min(0.6, Math.max(0, (s.year - s.startYear - 4) / 40));
       const snow = mine.length >= 12 ? 0.25 : mine.length >= 8 ? 0.12 : 0;
-      const need = 1.25 + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow;
+      const weakFoe = s.cities.filter((x) => x.owner === t.owner).length <= 2 ? 0.25 : 0;
+      const need = 1.25 - weakFoe + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow;
       if (ratio < need) continue;
       const size = { L: 3, M: 2, S: 1 }[cityDef(t.id).size];
-      let score = ratio * (0.7 + p.aggr) + size * 0.25 + (isPlayer && s.difficulty === 'hard' ? 0.3 : 0) + rng.range(0, 0.25);
+      const weakOwner = s.cities.filter((x) => x.owner === t.owner).length <= 3 ? 0.5 : 0;
+      let score = ratio * (0.7 + p.aggr) + size * 0.25 + weakOwner + (isPlayer && s.difficulty === 'hard' ? 0.3 : 0) + rng.range(0, 0.25);
       // 若本城也受到威胁，则谨慎
       const homeThreat = border.filter((x) => x.id !== t.id).reduce((a, x) => a + cityDefense(s, x), 0);
       if (homeThreat > force * 1.3 && p.caution > 0.4) score -= 1;
@@ -288,5 +289,3 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
   dispatchArmy(s, pick.from.id, pick.gens.map((g) => g.id), pick.target.id);
 }
 
-// ---- 供外部使用 ----
-export { armyPos, absMonth };

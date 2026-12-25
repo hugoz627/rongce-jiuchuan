@@ -574,9 +574,8 @@ export class Battle {
   }
 
   /** 伤害结算 */
-  damage(att: Ent | null, tgt: Ent, raw: number, pierce: number, attSide: 0 | 1, dot = false, splash = false): void {
+  damage(att: Ent | null, tgt: Ent, raw: number, pierce: number, attSide: 0 | 1, dot = false, _splash = false): void {
     if (tgt.dead) return;
-    void splash;
     const def = Math.max(0, tgt.def * (1 + tgt.defUp - tgt.defDn) * (1 - pierce));
     let mul = 100 / (100 + def * 4);
     if (att) mul *= counterMul(att.unit as any, tgt.unit as any);
@@ -806,7 +805,6 @@ export class Battle {
       let healed = 0;
       for (const f of foes) {
         if (!test(f)) continue;
-        if (sk.shape === 'screen' && (f.x - hero.x) * (g.side === 0 ? 1 : -1) < -50 && sk.radius > 0 && false) continue;
         const res = fmRes(f);
         if (sk.power > 0) {
           const dmg = (base * sk.power * res) / (hits > 1 ? 1 : 1);

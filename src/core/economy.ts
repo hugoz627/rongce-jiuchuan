@@ -1,8 +1,7 @@
 /** 内政：月度结算与各项命令。全部为纯逻辑。 */
-import { Rng } from './rng';
 import { CityState, Facilities, GameState, GeneralState } from './types';
 import {
-  addLog, absMonth, cityCap, cityDef, DIFFICULTY_INFO, effWu, effZhi, equipItem, factionGenerals, freeGeneralsIn,
+  addLog, absMonth, cityCap, cityDef, DIFFICULTY_INFO, effWu, effZhi, equipItem, factionGenerals,
   generalsInCity, rngOf, saveRng, troopCap, unitAvailable,
 } from './world';
 import { MAX_SKILLS, canLearn, gainExp, skillLearnCost } from './generals';
@@ -12,7 +11,7 @@ import { FACTIONS } from '../data/factions';
 import { SKILLS } from '../data/skills';
 import { UNITS } from '../data/units';
 import { FORMATIONS } from '../data/formations';
-import { captureGeneral, ensureRuler, handleGeneralDeath } from './politics';
+import { ensureRuler, handleGeneralDeath } from './politics';
 
 export interface CmdResult { ok: boolean; msg: string }
 const fail = (msg: string): CmdResult => ({ ok: false, msg });
@@ -404,17 +403,11 @@ export function processMonth(s: GameState): void {
       if (g.age >= 66 && rng.chance((g.age - 64) * 0.03)) {
         const wasActive = g.status === 'active';
         if (wasActive || g.status === 'captive' || g.status === 'free') {
-          const wasFaction = g.faction;
           handleGeneralDeath(s, g, g.age > 70 ? '寿终正寝' : '染疾病逝');
-          void wasFaction;
         }
       }
     }
   }
   saveRng(s, rng);
-  void ensureRuler;
-  void captureGeneral;
-  void freeGeneralsIn;
 }
 
-export function _unusedForTypes(_r: Rng): void { /* 保留类型引用 */ }

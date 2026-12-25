@@ -39,7 +39,7 @@ export function simulate(scenario: number, seed: number, maxYears?: number, verb
   let lastChange = 0;
   let maxStag = 0;
   let owners = s.cities.map((c) => c.owner).join(',');
-  let minCities = 99;
+  const minCities = 99;
   for (let d = 0; d < limit && !s.ending; d++) {
     const r = advanceDay(s, true);
     if (r.pending.length) resolveAllAuto(s, r.pending);

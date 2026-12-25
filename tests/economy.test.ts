@@ -168,7 +168,7 @@ describe('经济结算', () => {
           const idle = generalsInCity(s, c.id, s.player).find((g) => !g.acted);
           if (!idle) { processMonth(s); continue; }
           cmdHire(s, c.id, idle.id, hidden.id);
-          hired = hidden.status === 'active';
+          hired = (hidden.status as string) === 'active';
         }
         expect(hired).toBe(true);
         expect(hidden.faction).toBe(s.player);

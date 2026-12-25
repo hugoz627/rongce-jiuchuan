@@ -210,7 +210,7 @@ export function stepArmies(s: GameState): PendingBattle[] {
       if (!isHostile(s, A.faction, B.faction)) continue;
       const pa = armyPos(A);
       const pb = armyPos(B);
-      if (Math.hypot(pa.x - pb.x, pa.y - pb.y) < 26) {
+      if (Math.hypot(pa.x - pb.x, pa.y - pb.y) < 50) {
         A.engaged = true; B.engaged = true;
         pending.push({ kind: 'field', armyA: A.id, armyB: B.id });
       }
@@ -265,11 +265,11 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   const seed = rng.int(1, 2 ** 30);
   saveRng(s, rng);
   const A = armyOf(s, pb.armyA)!;
-  let facA = A.faction;
+  const facA = A.faction;
   let gensA = A.generals.map((id) => s.generals[id]!).filter((g) => g.status === 'active');
   let facB: number;
   let gensB: GeneralState[];
-  let kind: 'field' | 'siege' = pb.kind;
+  const kind: 'field' | 'siege' = pb.kind;
   let terrain = CITIES[A.path[Math.min(A.seg, A.path.length - 1)]!]!.terrain;
   let title = '';
   let cityName = '';
@@ -302,8 +302,6 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   if (facB === s.player && facA !== s.player) swap = true;
   const sideA = { faction: facA, generals: gensA.map((g) => toBG(s, g)), player: facA === s.player };
   const sideB = { faction: facB, generals: gensB.map((g) => toBG(s, g)), player: facB === s.player };
-  void kind;
-  kind = pb.kind;
   const sides: [typeof sideA, typeof sideB] = swap ? [sideB, sideA] : [sideA, sideB];
   const setup: BattleSetup = { seed, kind, terrain, sides, title };
   if (kind === 'siege') setup.siege = { defenderSide: swap ? 0 : 1, wall, cityName };
@@ -329,7 +327,6 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
   s.stats.battles++;
   const winSide = res.winner;
   const winFac = setup.sides[winSide].faction;
-  const loseFac = setup.sides[1 - winSide as 0 | 1].faction;
   const A = armyOf(s, pb.armyA);
   const B = pb.armyB !== undefined ? armyOf(s, pb.armyB) : undefined;
   const siegeCity = pb.cityId !== undefined ? s.cities[pb.cityId]! : null;
@@ -342,7 +339,6 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
     const win = sideOf(gr.id) === winSide;
     g.kills += gr.kills;
     gainExp(s, g, 22 + gr.kills / 12 + gr.heroKills * 25 + (win ? 40 : 12));
-    if (win && siegeCity && siegeCity.owner === g.faction) g.troops = g.troops;
   }
   // 俘虏判定
   const captured: GeneralState[] = [];
@@ -390,7 +386,6 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
       out.push(`${cityDef(siegeCity.id).name}守军击退了来犯之敌。`);
     }
   }
-  void loseFac;
   saveRng(s, rng);
   for (const line of out) addLog(s, line, 'war', winFac);
   checkFactions(s);
@@ -411,7 +406,7 @@ export function captureCity(s: GameState, cityId: number, a: ArmyState): void {
   const defenders = s.generals.filter((g) => g.status === 'active' && g.loc === cityId && g.armyId < 0 && g.faction === old);
   const escape = ownerCities(s, old).filter((x) => x.id !== cityId).sort((p, q) => cityDistance(p.id, cityId) - cityDistance(q.id, cityId))[0];
   for (const g of defenders) {
-    if (escape) { g.loc = escape.id; g.troops = Math.round(g.troops * 0.6); }
+    if (escape) { g.loc = escape.id; g.troops = Math.round(g.troops * 0.45); }
     else captureGeneral(s, g, newOwner, cityId);
     if (c.governor === g.id) c.governor = -1;
   }
