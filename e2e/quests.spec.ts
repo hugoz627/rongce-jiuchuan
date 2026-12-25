@@ -7,7 +7,7 @@ test('苍岚国主线：序章 → 任务界面 → 抉择改变后续 → 地�
   await page.goto('/');
   await page.click('#btn-new');
   await page.click('[data-faction="2"]');
-  await expect(page.locator('[data-faction="2"]')).toContainText('含主线');
+  await expect(page.locator('[data-faction="2"]')).toContainText('主线·天衡遗令');
   await page.click('#btn-start');
   await page.click('#btn-tut-skip');
   // 序章对话（剧情画面，含立绘与逐句文字）

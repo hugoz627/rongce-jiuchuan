@@ -67,7 +67,7 @@ export function deserialize(text: string): LoadResult {
   return { ok: true, state, meta: env.meta as SaveMeta };
 }
 
-/** 版本迁移：v1 → v2 增加任务、剧情、羁绊相关字段。旧档读入后主线（苍岚国）会从序章开始。 */
+/** 版本迁移：v1 → v2 增加任务、剧情、羁绊相关字段。旧档读入后，本势力主线会从序章开始。 */
 function migrate(state: GameState, from: number): GameState {
   const st = state as any;
   if (from < 2) {

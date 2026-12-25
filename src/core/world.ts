@@ -67,7 +67,14 @@ export const effWu = (s: GameState, g: GeneralState) => Math.min(130, g.wu + ite
 export const effZhi = (s: GameState, g: GeneralState) => Math.min(130, g.zhi + itemBonus(s, g).zhi);
 export const effMaxHp = (s: GameState, g: GeneralState) => g.maxHp + itemBonus(s, g).hp;
 export const effMaxMp = (s: GameState, g: GeneralState) => g.maxMp + itemBonus(s, g).mp;
-export const troopCap = (s: GameState, g: GeneralState) => 500 + g.lv * 70 + Math.floor(effWu(s, g) * 2);
+/** 大国动员：占城超过 8 座后，每多一城统兵上限 +4%，至多 +80%（玩家与 AI 同一规则） */
+export function mobilize(s: GameState, f: number): number {
+  if (f < 0) return 1;
+  let n = 0;
+  for (const c of s.cities) if (c.owner === f) n++;
+  return 1 + Math.min(0.8, Math.max(0, n - 8) * 0.04);
+}
+export const troopCap = (s: GameState, g: GeneralState) => Math.floor((500 + g.lv * 70 + Math.floor(effWu(s, g) * 2)) * mobilize(s, g.faction));
 export function generalPower(s: GameState, g: GeneralState): number {
   return g.troops * (1 + (effWu(s, g) + effZhi(s, g)) / 300) + (effWu(s, g) + effZhi(s, g)) * 4;
 }

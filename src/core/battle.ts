@@ -189,7 +189,7 @@ export class Battle {
     if (setup.kind === 'siege' && setup.siege) {
       const ds = setup.siege.defenderSide;
       const wx = ds === 1 ? FIELD_W - 400 : 400;
-      const maxHp = (260 + setup.siege.wall * 3.2) * this.k;
+      const maxHp = (240 + setup.siege.wall * 2.6) * this.k;
       this.gate = { x: wx, hp: maxHp, maxHp, broken: false, attSide: (1 - ds) as 0 | 1, y: FIELD_H / 2, half: 70, flash: 0 };
     }
     if (setup.siege) for (const g of this.groups) if (g.side === setup.siege.defenderSide) g.order = 'hold';
@@ -492,7 +492,7 @@ export class Battle {
         if (d < bd) { bd = d; best = f; }
       }
       if (best) {
-        this.damage(null, best, (12 + wall / 35) * this.k, 1, defSide);
+        this.damage(null, best, (9 + wall / 45) * this.k, 1, defSide);
         this.addFx('arrow', gate.x, ty, best.x, best.y, 0, 0, 0, '#e8d8a0', 0.3);
       }
     }
@@ -649,7 +649,9 @@ export class Battle {
     e.atkAnim = 0.34;
     const mul = (1 + e.atkUp - e.atkDn) * (order_is_charge(g) ? 1.2 : 1);
     let cover = 1;
-    if (this.gate && !this.gate.broken && e.side === this.gate.attSide && u.splash === 0) cover = 0.8;
+    if (this.gate && !this.gate.broken) {
+      if (e.side === this.gate.attSide) { if (u.splash === 0) cover = 0.8; } else if (u.ranged) cover = 0.6; // 攻城方有盾车、云梯遮护
+    }
     const dmg = e.atk * Math.max(0.2, mul) * cover;
     if (u.ranged) {
       this.addFx(u.id === 8 ? 'fireball' : 'arrow', e.x, e.y - 4, t.x, t.y - 4, 0, 0, 0, u.id === 8 ? '#ff8a3a' : '#f0e6c0', u.id === 8 ? 0.45 : 0.25);
@@ -688,6 +690,8 @@ export class Battle {
       gate.broken = true;
       gate.hp = 0;
       this.events.push('gatebreak');
+      // 城门一破，守军胆寒
+      for (const g of this.groups) if (g.status === 'active') g.morale = Math.min(100, g.morale + (g.side === gate.attSide ? 12 : -22));
       this.addFx('quake', gate.x, gate.y, 0, 0, 120, 0, 0, '#d8b070', 1.2);
     }
   }

@@ -4,7 +4,7 @@ export default defineConfig({
   testDir: 'e2e',
   timeout: 180000,
   expect: { timeout: 10000 },
-  fullyParallel: false,
+  fullyParallel: true, // 单机仍为单进程；CI 可按用例分片
   workers: 1,
   reporter: [['list']],
   use: {

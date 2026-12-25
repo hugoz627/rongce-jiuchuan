@@ -97,7 +97,7 @@ export class App implements AppApi {
     const fixed = (window as any).__rongceSeed as number | undefined; // 测试可固定种子
     const seed = fixed ?? ((Date.now() & 0x3fffffff) ^ (scenarioId * 7919));
     const s = createGame(scenarioId, faction, diff, seed);
-    monthlyStory(s); // 苍岚国：序章场景随开局出现
+    monthlyStory(s); // 本势力的序章随开局出现
     this.loadState(s);
     if (!this.settings.tutorialDone) this.startTutorial();
   }

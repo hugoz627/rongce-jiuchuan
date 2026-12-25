@@ -16,7 +16,7 @@ export async function startGame(page: Page, faction = 1, scenario = 0, url = '/'
   await page.click('#btn-start');
   await expect(page.locator('#coach')).toBeVisible();
   await page.click('#btn-tut-skip');
-  if (faction === 2) await page.waitForSelector('#scene', { timeout: 10000 }); // 苍岚国：序章对话稍后出现
+  await page.waitForSelector('#scene', { timeout: 10000 }); // 各势力都有序章，对话稍后出现
   await skipScenes(page);
   await expect(page.locator('#dateEl')).toContainText('星历');
 }

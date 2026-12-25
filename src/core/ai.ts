@@ -32,7 +32,7 @@ export function cityDefense(s: GameState, c: CityState): number {
   return d;
 }
 function cityDefenseWithWall(s: GameState, c: CityState): number {
-  return cityDefense(s, c) * (1 + c.wall / 900) + 100;
+  return cityDefense(s, c) * (1 + c.wall / 800) + 100;
 }
 
 function pickUnit(s: GameState, c: CityState, g: GeneralState, rng: Rng, wantSiege: boolean): number {
@@ -251,8 +251,12 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
   const diffBoost = s.difficulty === 'hard' ? 0.15 : s.difficulty === 'easy' ? -0.1 : 0;
   const options: Option[] = [];
   const marching = s.armies.filter((a) => a.faction === f && a.kind === 'attack').length;
-  const maxMarching = 1 + (p.aggr > 0.6 ? 1 : 0) + (mine.length > 8 ? 1 : 0);
+  const maxMarching = 1 + (p.aggr > 0.6 ? 1 : 0) + (mine.length > 8 ? 1 : 0) + (mine.length > 15 ? 1 : 0) + (mine.length > 22 ? 1 : 0);
   if (marching >= maxMarching) return;
+  // 各势力总兵力：国力悬殊时肯以轮番强攻拔除重兵孤城
+  const might = new Array<number>(s.factions.length).fill(0);
+  for (const g of s.generals) if (g.status === 'active' && g.faction >= 0) might[g.faction]! += g.troops;
+  for (const c of s.cities) if (c.owner >= 0) might[c.owner]! += c.reserve;
   for (const c of mine) {
     const gens = generalsInCity(s, c.id, f).filter((g) => g.troops >= 250);
     if (!gens.length) continue;
@@ -281,9 +285,10 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
       const ratio = force / d;
       const isPlayer = t.owner === s.player;
       const era = Math.min(0.6, Math.max(0, (s.year - s.startYear - 4) / 40));
-      const snow = mine.length >= 12 ? 0.25 : mine.length >= 8 ? 0.12 : 0;
+      const snow = mine.length >= 20 ? 0.5 : mine.length >= 16 ? 0.38 : mine.length >= 12 ? 0.25 : mine.length >= 8 ? 0.12 : 0; // 大国乘势：后期不至于长年僵持
       const weakFoe = s.cities.filter((x) => x.owner === t.owner).length <= 2 ? 0.25 : 0;
-      const need = Math.max(0.9 - diffBoost * 0.5, 1.25 - weakFoe + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow);
+      const over = Math.min(0.8, Math.max(0, might[f]! / Math.max(1, might[t.owner]!) - 2) * 0.16);
+      const need = Math.max((mine.length >= 16 ? 0.75 : 0.9) - diffBoost * 0.5 - over * 0.6, 1.25 - over - weakFoe + p.caution * 0.9 - p.aggr * 0.45 - stagn * 0.8 - diffBoost - era - snow);
       if (ratio < need) continue;
       const size = { L: 3, M: 2, S: 1 }[cityDef(t.id).size];
       const weakOwner = s.cities.filter((x) => x.owner === t.owner).length <= 3 ? 0.5 : 0;

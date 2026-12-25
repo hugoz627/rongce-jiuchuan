@@ -357,6 +357,8 @@ export function autoResolve(s: GameState, pb: PendingBattle): string[] {
 }
 
 // ---------- 战后结算 ----------
+/** 胜方收治伤兵的比例 */
+export const HEAL_RATE = 0.5;
 export function applyBattleResult(s: GameState, pb: PendingBattle, setup: BattleSetup, res: BattleResult): string[] {
   const out: string[] = [];
   const rng = rngOf(s);
@@ -369,6 +371,7 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
   const sideOf = (gid: number): 0 | 1 => (setup.sides[0].generals.some((g) => g.id === gid) ? 0 : 1);
   const lootBase = Math.round(res.lost[1 - winSide as 0 | 1] * 0.5);
   // 经验与兵力
+  let healed = 0;
   for (const gr of res.generals) {
     if (gr.id < 0) {
       // 民兵：消耗预备兵
@@ -376,8 +379,11 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
       continue;
     }
     const g = s.generals[gr.id]!;
-    g.troops = Math.max(0, Math.min(g.troops, gr.troops));
     const win = sideOf(gr.id) === winSide;
+    const before = g.troops;
+    g.troops = Math.max(0, Math.min(g.troops, gr.troops));
+    // 胜方占住战场，可收治部分伤兵
+    if (win && gr.state !== 'down') { const back = Math.round((before - g.troops) * HEAL_RATE); g.troops += back; healed += back; }
     g.kills += gr.kills;
     gainExp(s, g, (22 + gr.kills / 12 + gr.heroKills * 25 + (win ? 40 : 12)) * (1 + traitMods(g.id).exp));
   }
@@ -398,6 +404,7 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
   // 战利品
   const winLoot = Math.max(0, lootBase);
   out.push(`${setup.title}：${FACTIONS[winFac]!.name}获胜（${res.reason === 'timeout' ? '对峙超时' : res.reason === 'retreat' ? '敌军撤退' : '歼灭'}），我方损兵 ${Math.round(res.lost[0])}，敌方损兵 ${Math.round(res.lost[1])}。`);
+  if (healed > 0) out.push(`${FACTIONS[winFac]!.name}收治伤兵 ${healed} 人。`);
   const lootCity = s.cities[captorCity]!;
   if (lootCity.owner === winFac) { lootCity.gold += winLoot; lootCity.food += Math.round(winLoot * 1.5); }
   // 城池或部队处理

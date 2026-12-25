@@ -9,10 +9,14 @@
 | `npm run dev` | 开发服务器 |
 | `npm run typecheck` | `tsc --noEmit`（strict） |
 | `npm run lint` | ESLint（flat config） |
-| `npm test` | Vitest：单测 + 无界面模拟（约 2 分钟） |
+| `npm test` | Vitest：单测 + 无界面模拟 + 主线模拟（两核机器约 8 分钟；可用 `npx vitest run --shard=1/3` 分片并行） |
 | `npm run build` | 类型检查 + `dist/`（多文件，需 HTTP 服务）+ `dist-single/index.html`（单文件，可 file:// 直接打开） |
 | `npm run preview` | 预览 `dist/`（端口 4173，e2e 使用） |
 | `npm run e2e` | Playwright 端到端（需先 `npm run build`） |
+| `npm run portraits:import -- <目录>` | 把一批 `general-<id>.jpg` 裁切压缩入库，并生成合集图 |
+| `npm run portraits:prompts` | 由 `scripts/prompts/` 重新生成 `docs/portrait-prompts.json` |
+| `npx tsx scripts/story-sim.ts` | 主线模拟：`SEEDS=1,2,3 F=0,3 SC=0,1 DIFF=easy` |
+| `npx tsx scripts/battle-lab.ts <目录> [名单]` | 不进游戏直接拍战场图、测帧率（`FPS=1`） |
 | `npm run sim` | 全 AI 模拟：`SEEDS=1,2,3 SC=0,1,2 YEARS=40 VERBOSE=1 npm run sim` |
 
 Node 20.11 兼容：依赖已固定在 vite5 / vitest2 / playwright1.57 / eslint9，不要升级到要求 Node ≥20.19 的版本。
@@ -20,11 +24,11 @@ Node 20.11 兼容：依赖已固定在 vite5 / vitest2 / playwright1.57 / eslint
 ## 目录结构
 ```
 src/core/   纯逻辑，禁止引用 DOM：rng, types, world, economy, generals, politics, campaign, battle, battleAI, ai, events, lore, quests, save, game
-src/data/   内容数据：units, formations, skills, items, generals, map, factions, scenarios, events, lore（人物设定）, portraits（立绘设计）, quests（任务与剧情）
-src/ui/     DOM + Canvas：app, screens, panels, story（对话与任务界面）, mapview, terrain, battleview, sprites, portrait, portrait-render, audio, help, settings, dom
+src/data/   内容数据：units, formations, skills, items, generals, map, factions, scenarios, events, lore（人物设定）, portraits（立绘设计）, quests（任务与剧情总表）；story/ 十势力主线，people/ 人物设定与关系网
+src/ui/     DOM + Canvas：app, screens, panels, story（对话与任务界面）, mapview, terrain, battleview, battlebg（战场景致与城墙）, sprites, portrait, portrait-assets（图片立绘）, portrait-render（代码画像）, audio, help, settings, dom
 tests/      Vitest（含 sim.test.ts 无界面模拟）
 e2e/        Playwright 端到端（window.__rongce 是测试/夹具入口）
-scripts/    sim.ts（全 AI 模拟）、story.ts（任务线托管演示）、portraits.ts / sprites.ts（立绘与精灵实验室，输出合集图）、shots-*.ts（截图）、diag*.ts（平衡诊断）
+scripts/    sim.ts（全 AI 模拟）、story-sim.ts（主线模拟）、story.ts（任务线演示）、dump.ts（名册与城池表）、portraits.ts / sprites.ts（立绘与精灵实验室，输出合集图）、shots-*.ts（截图）、diag*.ts（平衡诊断）
 docs/       design.md（设计文档）、art.md（美术规范）、report.md（验收报告）、shots/rework1（截图）
 ```
 
@@ -36,8 +40,9 @@ docs/       design.md（设计文档）、art.md（美术规范）、report.md�
 - 修改战斗或 AI 数值后，请跑 `npm test` 与 `SEEDS=1,2,3 npm run sim` 对照统计。
 
 ## 铺开新内容的方法
-- **新人物**：在 `data/generals.ts` 加名字与类型；`data/lore.ts` 的 `LORE[id]` 手写生平/性格/志向/关系/台词（不写则自动生成）；`data/portraits.ts` 君主可写 `RULER_DESIGNS`，普通武将可只写 `GENERAL_HINTS`；用 `IDS=.. npx tsx scripts/portraits.ts` 看合集图。名字不得用现实名人或三国人物（`tests/lore.test.ts` 会拦）。
-- **新势力主线/个人任务**：在 `data/quests.ts` 写 `SCENES` 与 `QUESTS`（条件、时限、奖惩、分支均为声明式），`data/lore.ts` 的 `CAST` 指定核心班底，`core/quests.ts` 的 `hasMainLine` 打开该势力。军情任务按局势自动生成，对所有势力有效。
+- **新人物**：在 `data/generals.ts` 加名字与类型；`data/people/*.ts` 手写生平（60–120 字）、性格、志向、五类台词；`data/people/relations.ts` 至少加一条关系（每对只写一条，两边说法都写在同一行）；`scripts/prompts/` 加英文立绘提示词并运行 `npm run portraits:prompts`。名字不得用现实名人或三国人物。`tests/lore.test.ts`、`tests/prompts.test.ts` 会查重复句、单向关系、年龄辈分与性别。
+- **新势力主线/个人任务**：在 `data/story/<势力>.ts` 写场景与任务（条件、时限、奖惩、分支、前提保护均为声明式），在 `data/quests.ts` 登记，`data/lore.ts` 的 `CAST` 指定班底。共用旧事以 `docs/story-bible.md` 为准，改一处须同步各线。写完跑 `tests/story.test.ts` 与 `scripts/story-sim.ts`。
+- **立绘图片**：只经导入脚本入库；本仓库内不生成图、不调用外部生图服务。
 - 任何 `GameState` 新字段：提高 `SAVE_VERSION`，在 `core/save.ts` 的 `migrate` 补默认值，并补旧档升级测试。
 
 ## 原创要求（硬性）
