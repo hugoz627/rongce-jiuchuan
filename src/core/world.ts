@@ -15,9 +15,9 @@ export const DIFFICULTY_INFO: Record<Difficulty, {
   name: string; aiIncome: number; aiThink: number; aiTroops: number; aiEarlyMonths: number; aiWallStart: number; aiWallSlope: number; aiRampStart: number; playerGold: number; desc: string; bonus: string[];
 }> = {
   easy: {
-    name: '平定', aiIncome: 0.85, aiThink: 0.6, aiTroops: 0.85, aiEarlyMonths: 30, aiWallStart: 0.45, aiWallSlope: 0.009, aiRampStart: 0.7, playerGold: 1.4,
+    name: '平定', aiIncome: 0.8, aiThink: 0.6, aiTroops: 0.85, aiEarlyMonths: 30, aiWallStart: 0.45, aiWallSlope: 0.006, aiRampStart: 0.7, playerGold: 1.4,
     desc: '敌方经营迟缓：少量操作也能稳步领先。',
-    bonus: ['敌方收入 ×0.85、开局兵力 ×0.85', '敌方每月约 70% 的城池会行动（出兵、调兵的思考概率 60%）', '敌方城防与编成兵力放开得最慢（约 2.5 年才不设限）', '你的开局国库 ×1.4'],
+    bonus: ['敌方收入 ×0.8、开局兵力 ×0.85', '敌方每月约 70% 的城池会行动（出兵、调兵的思考概率 60%）', '敌方城防与编成兵力放开得最慢（约 7 年才不设限）', '你的开局国库 ×1.4'],
   },
   normal: {
     name: '逐鹿', aiIncome: 1, aiThink: 0.85, aiTroops: 1, aiEarlyMonths: 18, aiWallStart: 0.5, aiWallSlope: 0.0125, aiRampStart: 0.85, playerGold: 1,
