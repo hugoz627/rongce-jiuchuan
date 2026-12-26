@@ -235,7 +235,7 @@ describe('班底与传闻', () => {
 
 describe('旧存档', () => {
   const load = (n: string) => gunzipSync(readFileSync(`tests/fixtures/${n}.json.gz`)).toString('utf8');
-  for (const n of ['v1-canglan', 'v1-moyuan', 'v2-canglan-midstory', 'v2-xuanshuang']) {
+  for (const n of ['v1-canglan', 'v1-moyuan', 'v2-canglan-midstory', 'v2-xuanshuang', 'v3-jinyao-year2']) {
     it(`${n}：由当时版本的代码真实写出，可读取、可继续推进两年、可再存`, () => {
       const r = deserialize(load(n));
       expect(r.ok, r.ok ? '' : r.error).toBe(true);

@@ -14,6 +14,7 @@ import { gainExp } from './generals';
 import { bondBonus, traitMods } from './lore';
 import { captureGeneral, checkFactions } from './politics';
 import { CmdResult } from './economy';
+import { fastMarch, infRes, noLoss, sandboxOf } from './sandbox';
 
 export interface PendingBattle {
   kind: 'field' | 'siege';
@@ -37,7 +38,7 @@ export function armySpeed(s: GameState, a: ArmyState): number {
     bonus += itemBonus(s, g).spd;
   }
   const f = Math.max(0.6, Math.min(1.6, minSpd / 50));
-  return 14 * f * (1 + bonus / Math.max(1, a.generals.length) / 100);
+  return 14 * f * (1 + bonus / Math.max(1, a.generals.length) / 100) * (fastMarch(s, a.faction) ? 4 : 1);
 }
 
 export function armyPos(a: ArmyState): { x: number; y: number } {
@@ -78,12 +79,11 @@ export function dispatchArmy(
   const food = Math.max(0, Math.floor(cargo.food ?? 0));
   const reserve = Math.max(0, Math.floor(cargo.reserve ?? 0));
   if (hostile && (gold || food || reserve)) return fail('出征部队不能携带运输物资');
-  if (city.food < ration + food) return fail(`粮草不足（行军需要 ${ration}）`);
-  if (city.gold < gold) return fail('金钱不足');
-  if (city.reserve < reserve) return fail('预备兵不足');
-  city.food -= ration + food;
-  city.gold -= gold;
-  city.reserve -= reserve;
+  const free = infRes(s, faction);
+  if (!free && city.food < ration + food) return fail(`粮草不足（行军需要 ${ration}）`);
+  if (!free && city.gold < gold) return fail('金钱不足');
+  if (!free && city.reserve < reserve) return fail('预备兵不足');
+  if (!free) { city.food -= ration + food; city.gold -= gold; city.reserve -= reserve; }
   const army: ArmyState = {
     id: s.nextArmyId++, faction, generals: [...genIds], path, seg: 0, t: 0, kind: hostile ? 'attack' : 'move',
     cargo: { gold, food, reserve }, origin: fromCity, engaged: false, noBattleUntil: s.absDay + 2,
@@ -340,6 +340,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   const sideB = { faction: facB, generals: bgB, player: facB === s.player };
   const sides: [typeof sideA, typeof sideB] = swap ? [sideB, sideA] : [sideA, sideB];
   const setup: BattleSetup = { seed, kind, terrain, sides, title, look: battleLook(seed, terrain, CITIES[place]!.region, s.month) };
+  if (sandboxOf(s)?.infMp) setup.freeSkills = true;
   if (kind === 'siege') setup.siege = { defenderSide: swap ? 0 : 1, wall, cityName };
   return setup;
 }
@@ -399,7 +400,7 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
   for (const gr of res.generals) {
     if (sideOf(gr.id) === winSide || gr.id < 0) continue;
     const g = s.generals[gr.id]!;
-    if (gr.state === 'down' && rng.chance(0.8)) captured.push(g);
+    if (gr.state === 'down' && rng.chance(0.8) && !noLoss(s, g.faction)) captured.push(g);
   }
   // 战利品
   const winLoot = Math.max(0, lootBase);

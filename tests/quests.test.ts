@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mkGame } from './helpers';
-import { GameState } from '../src/core/types';
+import { GameState, SAVE_VERSION } from '../src/core/types';
 import { advanceDay, autoScenes } from '../src/core/game';
 import { finishScene, generateDispatch, monthlyStory, questViews, startQuest, tickQuests, questTargets } from '../src/core/quests';
 import { QUESTS, SCENES } from '../src/data/quests';
@@ -346,7 +346,7 @@ describe('任务存档与旧档升级', () => {
     const r = deserialize(JSON.stringify(env));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.state.version).toBe(2);
+    expect(r.state.version).toBe(SAVE_VERSION);
     expect(r.state.quests).toEqual([]);
     expect(r.state.generals.every((g) => g.ambitionDone === false)).toBe(true);
     monthlyStory(r.state);

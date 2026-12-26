@@ -144,3 +144,6 @@ canvas.portrait.scene-img.dim { filter: brightness(0.56) saturate(0.7); }
 .scene-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .scene-choice { text-align: left; padding: 8px 14px; font-size: 15px; background: linear-gradient(#2c3446, #222938); }
 .scene-choice:hover { border-color: var(--gold); }
+
+/* 体验模式 */
+.sbx-badge { color: #9fd6ff; border-color: #9fd6ff; background: rgba(60, 110, 150, 0.35); font-weight: 600; letter-spacing: 2px; }

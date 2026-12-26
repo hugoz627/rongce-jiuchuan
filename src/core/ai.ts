@@ -18,6 +18,7 @@ import { SKILLS } from '../data/skills';
 import { canLearn, MAX_SKILLS } from './generals';
 import { truceActive } from './politics';
 import { ITEMS } from '../data/items';
+import { noAttack } from './sandbox';
 
 function hostileNeighbors(s: GameState, c: CityState): CityState[] {
   return NEIGHBORS[c.id]!.map((n) => s.cities[n]!).filter((n) => n.owner !== c.owner && !truceActive(s, c.owner, n.owner));
@@ -284,6 +285,7 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
       const d = cityDefenseWithWall(s, t);
       const ratio = force / d;
       const isPlayer = t.owner === s.player;
+      if (isPlayer && noAttack(s)) continue; // 体验模式：敌方不主动进攻
       const era = Math.min(0.6, Math.max(0, (s.year - s.startYear - 4) / 40));
       const snow = mine.length >= 20 ? 0.5 : mine.length >= 16 ? 0.38 : mine.length >= 12 ? 0.25 : mine.length >= 8 ? 0.12 : 0; // 大国乘势：后期不至于长年僵持
       const weakFoe = s.cities.filter((x) => x.owner === t.owner).length <= 2 ? 0.25 : 0;

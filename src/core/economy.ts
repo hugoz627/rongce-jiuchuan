@@ -13,6 +13,7 @@ import { SKILLS } from '../data/skills';
 import { UNITS } from '../data/units';
 import { FORMATIONS } from '../data/formations';
 import { ensureRuler, handleGeneralDeath } from './politics';
+import { hasRes, infRes, instantBuild, markActed, spendRes } from './sandbox';
 
 export interface CmdResult { ok: boolean; msg: string }
 const fail = (msg: string): CmdResult => ({ ok: false, msg });
@@ -39,7 +40,7 @@ export function cmdDevelop(s: GameState, cityId: number, genId: number, kind: 'f
   if (typeof a === 'string') return fail(a);
   const { city, g } = a;
   const cost = kind === 'wall' ? COST.wall : COST.develop;
-  if (city.gold < cost) return fail('金钱不足');
+  if (!hasRes(s, city, 'gold', cost)) return fail('金钱不足');
   const cap = cityCap(cityDef(cityId).size);
   if (city[kind] >= cap) return fail('已达到上限');
   const rng = rngOf(s);
@@ -47,8 +48,8 @@ export function cmdDevelop(s: GameState, cityId: number, genId: number, kind: 'f
   let gain = Math.round((10 + stat * 0.28) * rng.range(0.85, 1.2) * (city.governor === g.id ? 1.2 : 1));
   gain = Math.min(gain, cap - city[kind]);
   city[kind] += gain;
-  city.gold -= cost;
-  g.acted = true;
+  spendRes(s, city, 'gold', cost);
+  markActed(s, g);
   gainExp(s, g, 14);
   saveRng(s, rng);
   const nm = { farm: '农业', commerce: '商业', wall: '城防' }[kind];
@@ -65,7 +66,7 @@ export function cmdTax(s: GameState, cityId: number, genId: number): CmdResult {
   const gain = Math.round((city.commerce * 0.9 + city.pop / 150) * (0.7 + effZhi(s, g) / 200) * rng.range(0.9, 1.1));
   city.gold += gain;
   city.loyalty = Math.max(10, city.loyalty - 6);
-  g.acted = true;
+  markActed(s, g);
   gainExp(s, g, 8);
   saveRng(s, rng);
   return good(`${g.name}征收赋税 ${gain} 金，民忠下降。`);
@@ -77,13 +78,13 @@ export function cmdRelief(s: GameState, cityId: number, genId: number): CmdResul
   if (typeof a === 'string') return fail(a);
   const { city, g } = a;
   if (city.loyalty >= 100) return fail('民忠已满');
-  if (city.gold < COST.reliefGold) return fail('金钱不足');
-  if (city.food < COST.reliefFood) return fail('粮草不足');
-  city.gold -= COST.reliefGold;
-  city.food -= COST.reliefFood;
+  if (!hasRes(s, city, 'gold', COST.reliefGold)) return fail('金钱不足');
+  if (!hasRes(s, city, 'food', COST.reliefFood)) return fail('粮草不足');
+  spendRes(s, city, 'gold', COST.reliefGold);
+  spendRes(s, city, 'food', COST.reliefFood);
   const gain = 4 + effZhi(s, g) * 0.05 + (city.governor === g.id ? 2 : 0);
   city.loyalty = Math.min(100, city.loyalty + gain);
-  g.acted = true;
+  markActed(s, g);
   gainExp(s, g, 12);
   return good(`${g.name}开仓安民，民忠升至 ${Math.round(city.loyalty)}。`);
 }
@@ -94,17 +95,18 @@ export function cmdRecruit(s: GameState, cityId: number, genId: number): CmdResu
   const { city, g } = a;
   const rng = rngOf(s);
   const n = Math.round((220 + effWu(s, g) * 3 + city.loyalty * 2) * rng.range(0.85, 1.15));
-  const real = Math.min(n, Math.floor(city.pop * 0.25));
+  const free = infRes(s, city.owner);
+  const real = free ? n : Math.min(n, Math.floor(city.pop * 0.25));
   if (real < 50) return fail('人口不足，无法征兵');
   const cost = Math.round(real * COST.recruit);
-  if (city.gold < cost) return fail(`金钱不足（需要 ${cost}）`);
-  if (city.food < real * 0.3) return fail('粮草不足');
-  city.gold -= cost;
-  city.food -= Math.round(real * 0.3);
-  city.pop -= real;
+  if (!hasRes(s, city, 'gold', cost)) return fail(`金钱不足（需要 ${cost}）`);
+  if (!hasRes(s, city, 'food', real * 0.3)) return fail('粮草不足');
+  spendRes(s, city, 'gold', cost);
+  spendRes(s, city, 'food', Math.round(real * 0.3));
+  if (!free) city.pop -= real;
   city.reserve += real;
   city.loyalty = Math.max(20, city.loyalty - real / 450);
-  g.acted = true;
+  markActed(s, g);
   gainExp(s, g, 10);
   saveRng(s, rng);
   return good(`${g.name}征得新兵 ${real} 人。`);
@@ -114,9 +116,9 @@ export function cmdTrain(s: GameState, cityId: number, genId: number): CmdResult
   const a = actor(s, cityId, genId);
   if (typeof a === 'string') return fail(a);
   const { city, g } = a;
-  if (city.food < 100) return fail('粮草不足');
-  city.food -= 100;
-  g.acted = true;
+  if (!hasRes(s, city, 'food', 100)) return fail('粮草不足');
+  spendRes(s, city, 'food', 100);
+  markActed(s, g);
   const ups = gainExp(s, g, 36 + g.lv);
   return good(`${g.name}操练部队${ups ? `，升至 ${g.lv} 级` : ''}。`);
 }
@@ -125,9 +127,9 @@ export function cmdSearch(s: GameState, cityId: number, genId: number): CmdResul
   const a = actor(s, cityId, genId);
   if (typeof a === 'string') return fail(a);
   const { city, g } = a;
-  if (city.gold < COST.search) return fail('金钱不足');
-  city.gold -= COST.search;
-  g.acted = true;
+  if (!hasRes(s, city, 'gold', COST.search)) return fail('金钱不足');
+  spendRes(s, city, 'gold', COST.search);
+  markActed(s, g);
   gainExp(s, g, 8);
   const rng = rngOf(s);
   const p = 0.3 + effZhi(s, g) * 0.004;
@@ -162,9 +164,9 @@ export function cmdHire(s: GameState, cityId: number, genId: number, targetId: n
   const { city, g } = a;
   const t = s.generals[targetId];
   if (!t || t.status !== 'free' || t.loc !== cityId) return fail('对方不在此城');
-  if (city.gold < COST.recruitGeneral) return fail('金钱不足');
-  city.gold -= COST.recruitGeneral;
-  g.acted = true;
+  if (!hasRes(s, city, 'gold', COST.recruitGeneral)) return fail('金钱不足');
+  spendRes(s, city, 'gold', COST.recruitGeneral);
+  markActed(s, g);
   const rng = rngOf(s);
   const fp = FACTIONS[city.owner]!.personality;
   const ruler = s.generals[s.factions[city.owner]!.ruler]!;
@@ -195,9 +197,9 @@ export function cmdReward(s: GameState, cityId: number, targetId: number, what: 
     return good(`赐予${t.name}「${ITEMS[what.item]!.name}」，忠诚上升。`);
   }
   const gold = what.gold ?? COST.reward;
-  if (city.gold < gold) return fail('金钱不足');
+  if (!hasRes(s, city, 'gold', gold)) return fail('金钱不足');
   if (t.loyalty >= 100) return fail('忠诚已满');
-  city.gold -= gold;
+  spendRes(s, city, 'gold', gold);
   t.loyalty = Math.min(100, t.loyalty + Math.round((gold / 25) * traitMods(t.id).reward));
   return good(`赏赐${t.name} ${gold} 金，忠诚升至 ${Math.round(t.loyalty)}。`);
 }
@@ -227,8 +229,8 @@ export function cmdAssign(s: GameState, cityId: number, genId: number, unit: num
   g.formation = formation;
   const cur = g.troops;
   if (want > cur) {
-    const take = Math.min(want - cur, city.reserve);
-    city.reserve -= take;
+    const take = infRes(s, city.owner) ? want - cur : Math.min(want - cur, city.reserve);
+    city.reserve = Math.max(0, city.reserve - take);
     g.troops += take;
   } else {
     city.reserve += cur - want;
@@ -245,10 +247,11 @@ export function cmdBuild(s: GameState, cityId: number, kind: keyof Facilities): 
   const size = cityDef(cityId).size;
   if (size === 'S' && lvl >= 2) return fail('小城最多建到 2 级');
   const cost = COST.buildBase * (lvl + 1);
-  if (city.gold < cost) return fail(`金钱不足（需要 ${cost}）`);
-  city.gold -= cost;
-  city.building = { kind, months: 3 };
   const nm = { barracks: '兵营', stable: '马厩', forge: '工坊', academy: '书院' }[kind];
+  if (instantBuild(s, city.owner)) { city.fac[kind]++; return good(`${nm}（${lvl + 1}级）立即建成。`); }
+  if (!hasRes(s, city, 'gold', cost)) return fail(`金钱不足（需要 ${cost}）`);
+  spendRes(s, city, 'gold', cost);
+  city.building = { kind, months: 3 };
   return good(`开始修建${nm}（${lvl + 1}级），需要 3 个月。`);
 }
 
@@ -256,11 +259,12 @@ export function cmdLearn(s: GameState, genId: number, skillId: number): CmdResul
   const g = s.generals[genId]!;
   const city = s.cities[g.loc];
   if (!city || city.owner !== g.faction || g.armyId >= 0) return fail('武将需在本方城中');
-  const c = canLearn(g, skillId);
+  const free = instantBuild(s, g.faction);
+  const c = canLearn(g, skillId, free);
   if (!c.ok) return fail(c.why);
   const cost = skillLearnCost(skillId);
-  if (city.gold < cost) return fail(`金钱不足（需要 ${cost}）`);
-  city.gold -= cost;
+  if (!free && !hasRes(s, city, 'gold', cost)) return fail(`金钱不足（需要 ${cost}）`);
+  if (!free) spendRes(s, city, 'gold', cost);
   g.skills.push(skillId);
   return good(`${g.name}习得「${SKILLS[skillId]!.name}」。`);
 }
@@ -316,13 +320,13 @@ export function cmdTruce(s: GameState, fromFaction: number, toFaction: number, c
   const city = s.cities[cityId]!;
   if (city.owner !== fromFaction) return fail('不是本方城池');
   if (!s.factions[toFaction]!.alive) return fail('对方已灭亡');
-  if (city.gold < COST.truce) return fail(`金钱不足（需要 ${COST.truce}）`);
+  if (!hasRes(s, city, 'gold', COST.truce)) return fail(`金钱不足（需要 ${COST.truce}）`);
   const rng = rngOf(s);
   const me = ownerPower(s, fromFaction);
   const them = ownerPower(s, toFaction);
   const fp = FACTIONS[toFaction]!.personality;
   const p = Math.max(0.1, Math.min(0.85, 0.5 + (them / Math.max(1, me) - 1) * 0.15 - fp.aggr * 0.35 + 0.15));
-  city.gold -= COST.truce;
+  spendRes(s, city, 'gold', COST.truce);
   if (rng.chance(p)) {
     const until = absMonth(s) + 12;
     s.factions[fromFaction]!.truce[toFaction] = until;
@@ -364,7 +368,8 @@ export function processMonth(s: GameState): void {
     const diff = !s.factions[c.owner]!.isPlayer ? DIFFICULTY_INFO[s.difficulty].aiIncome : 1;
     c.gold += cityIncome(s, c);
     const up = cityUpkeep(s, c);
-    if (c.gold < up.gold) {
+    const free = infRes(s, c.owner); // 体验模式：军饷军粮不扣
+    if (free) { /* 无需支付 */ } else if (c.gold < up.gold) {
       // 军饷不足：士兵逃散
       c.gold = 0;
       c.reserve = Math.floor(c.reserve * 0.95);
@@ -373,7 +378,7 @@ export function processMonth(s: GameState): void {
       if (c.owner === s.player) addLog(s, `${cityDef(c.id).name}军饷不足，士兵逃散！`, 'bad', c.owner, c.id);
     } else c.gold -= up.gold;
     c.food += Math.round(cityHarvest(c, s.month) * diff);
-    c.food -= up.food;
+    if (!free) c.food -= up.food;
     if (c.food < 0) {
       c.food = 0;
       // 缺粮逃兵

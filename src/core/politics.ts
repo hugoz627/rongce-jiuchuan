@@ -4,8 +4,10 @@ import { addLog, absMonth, ownerCities, factionGenerals, rngOf, saveRng, cityDis
 import { FACTIONS } from '../data/factions';
 import { NEIGHBORS } from '../data/map';
 import { loreOf } from '../data/lore';
+import { noLoss } from './sandbox';
 
 export function handleGeneralDeath(s: GameState, g: GeneralState, reason: string): void {
+  if (g.status === 'active' && noLoss(s, g.faction)) return; // 体验模式：我方武将不会阵亡
   const f = g.faction;
   g.status = 'dead';
   g.troops = 0;
@@ -56,6 +58,7 @@ export function ensureRuler(s: GameState, f: number): void {
 /** 武将被俘：移到俘获者的据点 */
 export function captureGeneral(s: GameState, g: GeneralState, captor: number, atCity: number): void {
   if (g.status !== 'active') return;
+  if (noLoss(s, g.faction)) return; // 体验模式：我方武将不会被俘
   const old = g.faction;
   const a = s.armies.find((x) => x.id === g.armyId);
   if (a) a.generals = a.generals.filter((id) => id !== g.id);

@@ -14,6 +14,8 @@ import { audio } from './audio';
 import { saveSettings } from './settings';
 import { SHORTCUTS } from './help';
 import { STORY_OF } from '../data/quests';
+import { sandboxPicker } from './direct';
+import { SANDBOX_SLOT_IDS } from '../core/save';
 
 export function buildTitle(app: App): HTMLElement {
   const el = h('div', { class: 'screen', id: 'title' });
@@ -53,6 +55,7 @@ export function buildTitle(app: App): HTMLElement {
     h('button', { class: 'primary', id: 'btn-new', onclick: () => { app.sfx('ok'); app.showNewGame(); } }, '新的征程'),
     h('button', { id: 'btn-load', onclick: () => { app.sfx('click'); openSaveDialog(app, 'load'); } }, hasSave ? '读取存档' : '读取存档'),
     h('button', { id: 'btn-import', onclick: () => { app.sfx('click'); importFile(app); } }, '导入存档'),
+    h('button', { id: 'btn-direct', onclick: () => { app.sfx('click'); app.openDirect(); } }, '直接体验'),
     h('button', { id: 'btn-settings', onclick: () => { app.sfx('click'); openSettings(app); } }, '游戏设置'),
     h('button', { id: 'btn-help', onclick: () => { app.sfx('click'); app.openHelp(); } }, '帮助'));
   el.appendChild(h('div', { class: 'title-box' }, h('div', { class: 'title-logo' }, '戎策九川'), h('div', { class: 'title-sub' }, '九 川 逐 鹿 · 一 统 天 下'), menu));
@@ -64,6 +67,7 @@ export function buildNewGame(app: App): HTMLElement {
   let scIdx = 0;
   let fac = SCENARIOS[0]!.factions[0]!;
   let diff: Difficulty = 'normal';
+  const picker = sandboxPicker();
   const el = h('div', { class: 'screen', id: 'newgame', style: { background: 'radial-gradient(circle at 50% 30%, #1c2236, #090b10)', display: 'flex', flexDirection: 'column' } });
   const head = h('div', { class: 'row', style: { padding: '14px 24px', borderBottom: '1px solid #4b4130' } }, h('h1', { style: { fontSize: '30px' } }, '择剧本 · 选势力'), h('div', { class: 'grow' }),
     h('button', { id: 'btn-back', onclick: () => app.showTitle() }, '返回'));
@@ -97,11 +101,13 @@ export function buildNewGame(app: App): HTMLElement {
     pg.strokeStyle = '#6b5a3a'; pg.lineWidth = 1;
     for (const [a, b] of ROADS) { pg.beginPath(); pg.moveTo(CITIES[a]!.x * k, CITIES[a]!.y * k * (190 / (WORLD_H * k))); pg.lineTo(CITIES[b]!.x * k, CITIES[b]!.y * k * (190 / (WORLD_H * k))); pg.stroke(); }
     for (const c of CITIES) { pg.fillStyle = FACTIONS[owners[c.id]!]!.color; pg.beginPath(); pg.arc(c.x * k, c.y * k * (190 / (WORLD_H * k)), c.id === 0 ? 4 : 4.5, 0, 7); pg.fill(); pg.strokeStyle = owners[c.id] === fac ? '#fff' : '#000'; pg.lineWidth = owners[c.id] === fac ? 2 : 1; pg.stroke(); }
-    const right = h('div', { class: 'col', style: { width: '320px' } }, prev,
+    const rightScroll = h('div', { class: 'col', style: { overflowY: 'auto', minHeight: '0', flex: '1' } }, prev,
       h('div', { class: 'card col' }, h('b', {}, '难度'), ...(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => h('label', { class: 'row', style: { cursor: 'pointer' } },
         h('input', { type: 'radio', name: 'diff', value: d, checked: d === diff, onchange: () => { diff = d; } }), h('b', { style: { whiteSpace: 'nowrap', flex: 'none' } }, DIFFICULTY_INFO[d]!.name), h('span', { class: 'dim', style: { fontSize: '12px' } }, DIFFICULTY_INFO[d]!.desc)))),
       h('div', { class: 'card' }, h('div', { class: 'dim' }, '已选择'), h('div', {}, h('span', { class: 'fdot', style: { background: FACTIONS[fac]!.color } }), h('b', {}, FACTIONS[fac]!.name), `（${sc.name}）`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `“${FACTIONS[fac]!.motto}”`)),
-      h('button', { class: 'primary', id: 'btn-start', style: { padding: '12px', fontSize: '18px' }, onclick: () => app.startNewGame(sc.id, fac, diff) }, '踏上征程'));
+      picker.el);
+    const right = h('div', { class: 'col', style: { width: '320px', minHeight: '0' } }, rightScroll,
+      h('button', { class: 'primary', id: 'btn-start', style: { padding: '12px', fontSize: '18px', flex: 'none' }, onclick: () => app.startNewGame(sc.id, fac, diff, picker.get()) }, '踏上征程'));
     body.append(left, mid, right);
   };
   render();
@@ -144,17 +150,19 @@ export function openSaveDialog(app: App, mode: 'save' | 'load'): void {
   const render = () => {
     clear(body);
     const grid = h('div', { class: 'savegrid' });
-    for (const id of SLOT_IDS) {
+    const inSbx = !!app.state?.sandbox?.on;
+    for (const id of [...SLOT_IDS, ...SANDBOX_SLOT_IDS] as string[]) {
       const info = slotMeta(localStorage, id);
-      const label = id === 'auto' ? '自动存档 A' : id === 'auto2' ? '自动存档 B' : `存档位 ${id}`;
-      const auto = id.startsWith('auto');
+      const label = id === 'auto' ? '自动存档 A' : id === 'auto2' ? '自动存档 B' : id === 'xauto' ? '体验自动存档' : id.startsWith('x') ? `体验存档位 ${id.slice(1)}` : `存档位 ${id}`;
+      const auto = id.endsWith('auto') || id === 'auto2';
+      const sbxSlot = id.startsWith('x');
       const desc = !info ? h('span', { class: 'dim' }, '（空）') : info.error ? h('span', { class: 'bad', title: info.error }, '存档已损坏：' + info.error) :
         h('div', {}, h('div', {}, `${FACTIONS[info.meta!.faction]!.name} · 星历${info.meta!.year}年${info.meta!.month}月`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `${SCENARIOS[info.meta!.scenarioId]?.name ?? ''} · ${info.meta!.cities} 城 · ${new Date(info.meta!.savedAt).toLocaleString('zh-CN')}`));
       grid.appendChild(h('div', { class: 'card col', 'data-slot': id },
-        h('div', { class: 'row' }, h('b', {}, label), h('div', { class: 'grow' }), info ? h('button', { class: 'small', title: '删除', onclick: () => { deleteSlot(localStorage, id); render(); } }, '删除') : null),
+        h('div', { class: 'row' }, h('b', {}, label), info?.meta?.sandbox || sbxSlot ? h('span', { class: 'tag sbx-tag', style: { color: '#9fd6ff', borderColor: '#9fd6ff' } }, '体验') : null, h('div', { class: 'grow' }), info ? h('button', { class: 'small', title: '删除', onclick: () => { deleteSlot(localStorage, id); render(); } }, '删除') : null),
         desc,
         h('div', { class: 'row' },
-          mode === 'save' && !auto ? h('button', { class: 'primary small', 'data-act': 'save', onclick: () => { const r = writeSlot(localStorage, id, app.state); if (r.ok) { app.toast('存档成功。'); render(); } else app.toast(r.error!, true); } }, '保存到此') : null,
+          mode === 'save' && !auto && sbxSlot === inSbx ? h('button', { class: 'primary small', 'data-act': 'save', onclick: () => { const r = writeSlot(localStorage, id, app.state); if (r.ok) { app.toast('存档成功。'); render(); } else app.toast(r.error!, true); } }, '保存到此') : null,
           mode === 'load' && info?.meta ? h('button', { class: 'primary small', 'data-act': 'load', onclick: () => { const r = readSlot(localStorage, id); if (r && r.ok) { m.close(); app.loadState(r.state); app.toast('读档成功。'); } else app.toast(r && !r.ok ? r.error : '读取失败', true); } }, '读取') : null,
           info && !info.error ? h('button', { class: 'small', onclick: () => { const t = localStorage.getItem('rongce.save.' + id); if (t) downloadText(`戎策九川-${label}.json`, t); } }, '导出') : null)));
     }
@@ -179,6 +187,7 @@ export function openSettings(app: App): void {
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '画质'), q),
     h('div', { class: 'row' }, h('span', { style: { width: '130px' } }, '显示帧率与单位数'), fps),
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '每季度自动存档'), as),
+    app.state ? h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '体验模式'), h('button', { id: 'btn-set-sbx', onclick: () => { m.close(); app.openSandbox(); } }, app.state.sandbox?.on ? '调整开关…' : '开启…')) : null,
     h('hr', { style: { width: '100%', borderColor: '#333' } }),
     h('div', { class: 'dim' }, '快捷键：' + SHORTCUTS.slice(0, 6).map(([k, v]) => `${k} ${v.split('（')[0]}`).join('；') + '……（完整列表见“帮助”）')), { width: 520, id: 'settings', buttons: h('button', { class: 'primary', onclick: () => m.close() }, '完成') });
 }

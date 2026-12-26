@@ -11,6 +11,7 @@ import { gainExp } from './generals';
 import { handleOwnerChange } from './politics';
 import { loreOf } from '../data/lore';
 import { ITEMS } from '../data/items';
+import { infRes } from './sandbox';
 
 // ---------------- 前提判断 ----------------
 export function truceOn(s: GameState, a: number, b: number): boolean { return (s.factions[a]?.truce[b] ?? 0) > absMonth(s); }
@@ -60,10 +61,10 @@ export function evalCond(s: GameState, q: QuestState, c: Cond): CondView {
     case 'cities': { const need = Math.min(s.cities.length, Math.max(c.n, c.plus ? (q.base.cities ?? 0) + c.plus : 0)); const n = playerCities(s).length; return mk(n >= need, n, need, `占有城池 ${n}/${need}`); }
     case 'citiesGain': { const need = (q.base.cities ?? 0) + c.n; const n = playerCities(s).length; return mk(n >= need, n, need, `城池增至 ${need} 座（现有 ${n}）`); }
     case 'ownSet': { const n = c.cities.filter((x) => s.cities[x]!.owner === me).length; return mk(n >= c.n, n, c.n, `占有${c.name} ${n}/${c.n}`); }
-    case 'food': return total('全国粮储', sumStat(s, 'food'), c.v, q.base.food, c.gain);
-    case 'gold': return total('全国金钱', sumStat(s, 'gold'), c.v, q.base.gold, c.gain);
+    case 'food': if (infRes(s, me)) return mk(true, c.v, c.v, '全国粮储 ∞'); return total('全国粮储', sumStat(s, 'food'), c.v, q.base.food, c.gain);
+    case 'gold': if (infRes(s, me)) return mk(true, c.v, c.v, '全国金钱 ∞'); return total('全国金钱', sumStat(s, 'gold'), c.v, q.base.gold, c.gain);
     case 'pop': return total('全国人口', sumStat(s, 'pop'), c.v, q.base.pop, c.gain);
-    case 'troops': return total('全军兵力', totalTroops(s), c.v, q.base.troops, c.gain);
+    case 'troops': if (infRes(s, me)) return mk(true, c.v, c.v, '全军兵力 ∞'); return total('全军兵力', totalTroops(s), c.v, q.base.troops, c.gain);
     case 'sum': return total(`全国${STAT_NAME[c.key]}总和`, sumStat(s, c.key), c.v, q.base['sum_' + c.key], c.gain);
     case 'stat': { const id = cityOf(q, c.city); const v = id >= 0 ? s.cities[id]![c.key] : 0; return mk(v >= c.v && s.cities[id]?.owner === me, Math.round(v), c.v, `${id >= 0 ? cityDef(id).name : '目标城池'}${STAT_NAME[c.key]} ${Math.round(v)}/${c.v}`); }
     case 'citiesStat': { const n = playerCities(s).filter((x) => x[c.key] >= c.v).length; return mk(n >= c.n, n, c.n, `${STAT_NAME[c.key]}≥${c.v} 的城池 ${n}/${c.n}`); }
@@ -121,6 +122,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         const home = homeCity(s);
         if (!home) break;
         if (e.v >= 0) { home[e.k] += e.v; break; }
+        if (e.k !== 'pop' && infRes(s, me)) break; // 体验模式：支出不扣
         let left = -e.v;
         for (const c of [home, ...playerCities(s).filter((x) => x.id !== home.id)]) { const t = Math.min(left, c[e.k]); c[e.k] -= t; left -= t; if (left <= 0) break; }
         break;
@@ -199,7 +201,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
       case 'buyCity': {
         const c = target();
         if (!c || c.owner === me) break;
-        if (sumStat(s, 'gold') < e.price) { addLog(s, '金钱不足，赎城之议作罢。', 'bad', me); break; }
+        if (!infRes(s, me) && sumStat(s, 'gold') < e.price) { addLog(s, '金钱不足，赎城之议作罢。', 'bad', me); break; }
         applyEffects(s, [{ k: 'gold', v: -e.price }], ctx);
         const old = c.owner;
         s.cities.filter((x) => x.owner === old && x.id !== c.id).sort((a, b) => cityDistance(a.id, c.id) - cityDistance(b.id, c.id)).slice(0, 1).forEach((x) => { x.gold += e.price; });

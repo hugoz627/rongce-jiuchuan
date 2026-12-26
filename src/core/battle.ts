@@ -51,6 +51,8 @@ export interface BattleSetup {
   siege?: { defenderSide: 0 | 1; wall: number; cityName: string };
   /** 只影响画面：景致、天气、时辰 */
   look?: BattleLook;
+  /** 体验模式：玩家一侧技力无限、技能无冷却 */
+  freeSkills?: boolean;
   title: string;
 }
 
@@ -325,6 +327,7 @@ export class Battle {
     // 技力、冷却
     for (const g of this.groups) {
       if (g.status !== 'active') continue;
+      if (this.freeOf(g)) { g.mp = g.maxMp; g.cds.fill(0); }
       if (g.hero && !g.hero.dead && !g.hero.fled) {
         g.mp = Math.min(g.maxMp, g.mp + (1.4 + g.gen.zhi * 0.012) * (1 + (g.gen.mpRegen ?? 0)) * dt);
         for (let i = 0; i < g.cds.length; i++) g.cds[i] = Math.max(0, g.cds[i]! - dt);
@@ -896,6 +899,8 @@ export class Battle {
     return { cx: bx, cy: by, dir: dirSide };
   }
 
+  private freeOf(g: Group): boolean { return !!this.setup.freeSkills && this.setup.sides[g.side].player; }
+
   castSkill(gi: number, slot: number): boolean {
     const g = this.groups[gi];
     if (!g || g.status !== 'active' || !g.hero || g.hero.dead || g.hero.fled || g.hero.stun > 0) return false;
@@ -905,8 +910,7 @@ export class Battle {
     if (g.cds[slot]! > 0 || g.mp < sk.cost) return false;
     const plan = this.planSkill(g, sk);
     if (!plan) return false;
-    g.mp -= sk.cost;
-    g.cds[slot] = sk.cd;
+    if (!this.freeOf(g)) { g.mp -= sk.cost; g.cds[slot] = sk.cd; }
     this.events.push('skill');
     this.speeches.push({ gi, kind: 'skill' });
     const hero = g.hero;

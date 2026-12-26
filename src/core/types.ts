@@ -131,6 +131,19 @@ export interface DeliveryRecord { faction: number; city: number; gold: number; f
 export interface CaptureRecord { by: number; from: number; city: number; abs: number }
 export interface PendingScene { id: string; ctx: Record<string, number> }
 
+/** 体验模式开关（只对玩家势力生效）；缺省 / on=false 即正式游戏 */
+export interface SandboxOpts {
+  on: boolean;
+  infRes: boolean; // 金钱、粮草、预备兵无限
+  infActions: boolean; // 武将每月行动次数不限
+  instant: boolean; // 设施立即建成、学技能不受等级和费用限制
+  fastMarch: boolean; // 行军加速
+  infMp: boolean; // 战斗中技力无限、技能无冷却
+  noAttack: boolean; // 敌方不主动进攻
+  noLoss: boolean; // 我方武将不会阵亡或被俘
+  temp: boolean; // “直接体验”临时局：不进自动存档
+}
+
 export interface GameState {
   version: number;
   scenarioId: number;
@@ -161,7 +174,8 @@ export interface GameState {
   deliveries: DeliveryRecord[];
   captureLog: CaptureRecord[];
   story: Record<string, number>; // 剧情标记与选择（独立于 flags，便于旧档升级）
+  sandbox?: SandboxOpts; // 体验模式；正式游戏没有此字段
 }
 
 export const DAYS_PER_MONTH = 30;
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;

@@ -22,6 +22,8 @@ import { CITIES, NEIGHBORS, roadLength } from '../data/map';
 import { GENERALS } from '../data/generals';
 import { TRAIT_DESC, loreOf, RelKind } from '../data/lore';
 import { ambitionProgress } from '../core/lore';
+import { resTxt } from './sbx';
+import { infRes, instantBuild } from '../core/sandbox';
 
 const facName = { barracks: '兵营', stable: '马厩', forge: '工坊', academy: '书院' } as const;
 const facDesc = {
@@ -100,13 +102,13 @@ function overview(app: AppApi, city: CityState, render: () => void): HTMLElement
         h('div', {}, h('span', { class: 'fdot', style: { background: FACTIONS[city.owner]!.color } }), h('b', {}, FACTIONS[city.owner]!.name), h('span', { class: 'dim' }, `  ${def.region} · ${def.size === 'L' ? '大城' : def.size === 'M' ? '中城' : '小城'} · ${{ plain: '平原', forest: '林地', hill: '山地', river: '水畔' }[def.terrain]}`)),
         statLine('农业', city.farm, cap), statLine('商业', city.commerce, cap), statLine('城防', city.wall, cap), statLine('民忠', city.loyalty)),
       h('div', { class: 'card' }, h('div', { class: 'kv' },
-        h('span', { class: 'k' }, '金钱'), h('span', { class: 'gold' }, fmt(city.gold)),
-        h('span', { class: 'k' }, '粮草'), h('span', { class: 'gold' }, fmt(city.food)),
+        h('span', { class: 'k' }, '金钱'), h('span', { class: 'gold' }, resTxt(s, city.owner, city.gold)),
+        h('span', { class: 'k' }, '粮草'), h('span', { class: 'gold' }, resTxt(s, city.owner, city.food)),
         h('span', { class: 'k' }, '人口'), h('span', {}, fmt(city.pop)),
-        h('span', { class: 'k' }, '预备兵'), h('span', {}, fmt(city.reserve)),
+        h('span', { class: 'k' }, '预备兵'), h('span', {}, resTxt(s, city.owner, city.reserve)),
         h('span', { class: 'k' }, '驻军'), h('span', {}, `${gens.length} 将 / ${fmt(total)} 兵`),
         h('span', { class: 'k' }, '月收入'), h('span', { class: 'good' }, `+${fmt(income)} 金`),
-        h('span', { class: 'k' }, '月军费'), h('span', { class: 'bad' }, `-${fmt(up.gold)} 金 / -${fmt(up.food)} 粮`),
+        h('span', { class: 'k' }, '月军费'), h('span', { class: 'bad' }, infRes(s, city.owner) ? '免（体验模式）' : `-${fmt(up.gold)} 金 / -${fmt(up.food)} 粮`),
         h('span', { class: 'k' }, '下次收获'), h('span', {}, s.month <= 6 ? `6月：+${fmt(Math.round(city.farm * 4 * (0.6 + city.loyalty / 250)))} 粮` : `10月：+${fmt(Math.round(city.farm * 8 * (0.6 + city.loyalty / 250)))} 粮`),
         h('span', { class: 'k' }, '本月（预估）'), h('span', {}, harvest ? `收获 +${fmt(harvest)} 粮` : '—')))),
     h('div', { class: 'col', style: { width: '300px' } },
@@ -174,7 +176,7 @@ function generalsTab(app: AppApi, city: CityState, render: () => void): HTMLElem
     let n = 0;
     for (const g of gens) {
       const cap = troopCap(s, g);
-      if (g.troops < cap && city.reserve > 0) {
+      if (g.troops < cap && (city.reserve > 0 || infRes(s, city.owner))) {
         const unit = g.troops === 0 ? (unitAvailable(s, city, g, GENERALS[g.id]!.unit) ? GENERALS[g.id]!.unit : 0) : g.unit;
         const r = cmdAssign(s, city.id, g.id, unit, cap, g.formation);
         if (r.ok) n++;
@@ -185,7 +187,7 @@ function generalsTab(app: AppApi, city: CityState, render: () => void): HTMLElem
     render();
   };
   return h('div', { class: 'col' },
-    h('div', { class: 'row' }, h('span', {}, `预备兵：${fmt(city.reserve)}`), h('button', { id: 'btn-fill', onclick: fillAll }, '一键补满兵力'), h('span', { class: 'dim' }, '点击武将可查看详情、更换兵种/阵形/装备、学习武将技。')),
+    h('div', { class: 'row' }, h('span', {}, `预备兵：${resTxt(app.state, city.owner, city.reserve)}`), h('button', { id: 'btn-fill', onclick: fillAll }, '一键补满兵力'), h('span', { class: 'dim' }, '点击武将可查看详情、更换兵种/阵形/装备、学习武将技。')),
     h('table', { class: 't' },
       h('tr', {}, h('th', {}, '武将'), h('th', {}, '体力'), h('th', {}, '技力'), h('th', {}, '忠诚'), h('th', {}, '兵种/兵力'), h('th', {}, '阵形'), h('th', {}, '')),
       ...gens.map((g) => h('tr', {},
@@ -205,7 +207,7 @@ function facilitiesTab(app: AppApi, city: CityState, render: () => void): HTMLEl
     const cost = COST.buildBase * (lv + 1);
     return h('tr', {},
       h('td', {}, h('b', {}, facName[k])), h('td', {}, '★'.repeat(lv) + '☆'.repeat(3 - lv)), h('td', { class: 'dim' }, facDesc[k]),
-      h('td', {}, lv >= max ? h('span', { class: 'dim' }, lv >= 3 ? '已满级' : '小城上限') : h('button', { class: 'small', 'data-build': k, disabled: !!city.building, onclick: () => res(app, cmdBuild(app.state, city.id, k), render) }, `升级（${cost}金·3月）`)));
+      h('td', {}, lv >= max ? h('span', { class: 'dim' }, lv >= 3 ? '已满级' : '小城上限') : h('button', { class: 'small', 'data-build': k, disabled: !!city.building, onclick: () => res(app, cmdBuild(app.state, city.id, k), render) }, instantBuild(s, city.owner) ? '升级（立即）' : `升级（${cost}金·3月）`)));
   });
   const gens = generalsInCity(app.state, city.id, city.owner);
   void gens;
@@ -367,12 +369,13 @@ export function openGeneralPanel(app: AppApi, id: number): ModalHandle {
         canEdit ? sel : null, canEdit && cur >= 0 ? h('button', { class: 'small', onclick: () => { unequipItem(s, g, i); app.refresh(); render(); } }, '卸下') : null);
     }));
     // 技能
-    const learnable = SKILLS.filter((sk) => !g.skills.includes(sk.id) && g.lv >= sk.req.lv - 2 && (!sk.req.wu || g.wu >= sk.req.wu - 8) && (!sk.req.zhi || g.zhi >= sk.req.zhi - 8));
+    const free = instantBuild(s, g.faction);
+    const learnable = SKILLS.filter((sk) => !g.skills.includes(sk.id) && (free || (g.lv >= sk.req.lv - 2 && (!sk.req.wu || g.wu >= sk.req.wu - 8) && (!sk.req.zhi || g.zhi >= sk.req.zhi - 8))));
     const sk = h('div', { class: 'card col' }, h('b', {}, `武将技（${g.skills.length}/${MAX_SKILLS}）`),
       ...g.skills.map((sid) => { const d = SKILLS[sid]!; return h('div', { class: 'row' }, h('span', { class: 'tag', style: { color: d.color, borderColor: d.color } }, d.name), h('span', { class: 'dim', style: { fontSize: '12px' } }, `技力${d.cost} 冷却${d.cd}s｜${d.desc}`)); }),
       g.skills.length === 0 ? h('div', { class: 'dim' }, '尚未学会任何武将技') : null,
       canEdit && g.skills.length < MAX_SKILLS ? h('details', {}, h('summary', { class: 'dim', style: { cursor: 'pointer' } }, '传授新技（耗金，需满足条件）'),
-        ...learnable.slice(0, 14).map((d) => { const c = canLearn(g, d.id); return h('div', { class: 'row', style: { marginTop: '3px' } }, h('span', { style: { width: '110px', color: d.color } }, d.name), h('span', { class: 'dim grow', style: { fontSize: '12px' } }, c.ok ? d.desc : c.why), h('button', { class: 'small', 'data-learn': d.id, disabled: !c.ok, onclick: () => res(app, cmdLearn(s, g.id, d.id), render) }, `习得 ${skillLearnCost(d.id)}金`)); })) : null);
+        ...learnable.slice(0, free ? 40 : 14).map((d) => { const c = canLearn(g, d.id, free); return h('div', { class: 'row', style: { marginTop: '3px' } }, h('span', { style: { width: '110px', color: d.color } }, d.name), h('span', { class: 'dim grow', style: { fontSize: '12px' } }, c.ok ? d.desc : c.why), h('button', { class: 'small', 'data-learn': d.id, disabled: !c.ok, onclick: () => res(app, cmdLearn(s, g.id, d.id), render) }, free ? '习得（免费）' : `习得 ${skillLearnCost(d.id)}金`)); })) : null);
     // 编成
     let unitSel: HTMLSelectElement | null = null;
     let formSel: HTMLSelectElement | null = null;
@@ -385,7 +388,7 @@ export function openGeneralPanel(app: AppApi, id: number): ModalHandle {
       troopInp = h('input', { type: 'number', id: 'asg-troops', min: 0, max: cap, step: 50, value: g.troops, style: { width: '90px' } }) as HTMLInputElement;
       army = h('div', { class: 'card col' }, h('b', {}, '编成'),
         h('div', { class: 'row' }, '兵种', unitSel, '阵形', formSel),
-        h('div', { class: 'row' }, '兵力（上限 ' + fmt(cap) + '）', troopInp, h('span', { class: 'dim' }, `城中预备 ${fmt(city.reserve)}`)),
+        h('div', { class: 'row' }, '兵力（上限 ' + fmt(cap) + '）', troopInp, h('span', { class: 'dim' }, `城中预备 ${resTxt(app.state, city.owner, city.reserve)}`)),
         h('div', { class: 'row' }, h('button', { class: 'primary', id: 'btn-assign', onclick: () => res(app, cmdAssign(s, city.id, g.id, Number(unitSel!.value), Number(troopInp!.value), Number(formSel!.value)), render) }, '确定编成'),
           h('button', { onclick: () => { troopInp!.value = String(cap); } }, '填满')));
     }
@@ -431,7 +434,7 @@ export function openFactionList(app: AppApi): ModalHandle {
   const body = h('table', { class: 't' }, h('tr', {}, h('th', {}, '势力'), h('th', {}, '君主'), h('th', {}, '城池'), h('th', {}, '武将'), h('th', {}, '兵力'), h('th', {}, '金钱'), h('th', {}, '状态')),
     ...rows.map((r) => h('tr', { style: { opacity: r.f.alive ? 1 : 0.45 } },
       h('td', {}, h('span', { class: 'fdot', style: { background: FACTIONS[r.f.id]!.color } }), FACTIONS[r.f.id]!.name, r.f.id === s.player ? ' ★' : ''),
-      h('td', {}, s.generals[r.f.ruler]!.name), h('td', {}, String(r.cities)), h('td', {}, String(r.gens)), h('td', {}, fmt(r.troops)), h('td', {}, fmt(r.gold)),
+      h('td', {}, s.generals[r.f.ruler]!.name), h('td', {}, String(r.cities)), h('td', {}, String(r.gens)), h('td', {}, r.f.id === s.player ? resTxt(s, s.player, r.troops) : fmt(r.troops)), h('td', {}, r.f.id === s.player ? resTxt(s, s.player, r.gold) : fmt(r.gold)),
       h('td', {}, r.f.alive ? (s.factions[s.player]!.truce[r.f.id] !== undefined && r.f.id !== s.player ? '停战中' : '') : '已灭亡'))));
   const m = modal(app.root, '势力一览', body, { width: 760, id: 'factions', buttons: h('button', { onclick: () => m.close() }, '关闭') });
   return m;

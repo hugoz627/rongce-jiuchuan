@@ -31,11 +31,12 @@ export function gainExp(s: GameState, g: GeneralState, amount: number, quiet = f
   return ups;
 }
 
-export function canLearn(g: GeneralState, skillId: number): { ok: boolean; why: string } {
+export function canLearn(g: GeneralState, skillId: number, ignoreReq = false): { ok: boolean; why: string } {
   const sk = SKILLS[skillId];
   if (!sk) return { ok: false, why: '技能不存在' };
   if (g.skills.includes(skillId)) return { ok: false, why: '已学会' };
   if (g.skills.length >= MAX_SKILLS) return { ok: false, why: `最多学会 ${MAX_SKILLS} 个武将技` };
+  if (ignoreReq) return { ok: true, why: '' };
   if (g.lv < sk.req.lv) return { ok: false, why: `需要等级 ${sk.req.lv}` };
   if (sk.req.wu && g.wu < sk.req.wu) return { ok: false, why: `需要武力 ${sk.req.wu}` };
   if (sk.req.zhi && g.zhi < sk.req.zhi) return { ok: false, why: `需要智力 ${sk.req.zhi}` };
