@@ -254,3 +254,14 @@ describe('旧存档', () => {
     }, 60000);
   }
 });
+
+describe('场景保底', () => {
+  it('发言人都已离开时，场景也至少有一句旁白（否则界面无句可演会卡住）', () => {
+    const s = mkGame(0, 4, 1);
+    for (const g of s.generals) if (g.faction === s.player) { g.status = 'free'; g.faction = -1; }
+    for (const id of Object.keys(SCENES)) {
+      const v = resolveScene(s, id, {});
+      if (v) expect(v.lines.length, id).toBeGreaterThanOrEqual(1);
+    }
+  });
+});

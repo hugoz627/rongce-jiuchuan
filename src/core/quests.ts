@@ -392,6 +392,7 @@ export function resolveScene(s: GameState, id: string, ctx: Ctx = {}): SceneView
     }
     lines.push({ who, text: fillText(presence(s, l.text), ctx) });
   }
+  if (!lines.length) lines.push({ who: -1, text: fillText(sc.title, ctx) }); // 发言人都已不在帐下时，以旁白顶上，免得对话界面无句可演而卡住
   return { id: sc.id, title: fillText(sc.title, ctx), banner: sc.banner, lines, choices: (sc.choices ?? []).filter((c) => allGuards(s, c.if)), def: sc };
 }
 
