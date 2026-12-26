@@ -60,7 +60,7 @@ export function runAI(s: GameState, f: number, opts: { think?: number } = {}): v
   const stagn = Math.min(0.6, Math.max(0, (s.flags['stagnation'] ?? 0) - 15) / 40);
   const cities = ownerCities(s, f);
   // ---- 各城内政：国库按全国需要分配给各城，不让一座城把钱花光 ----
-  const floor = payrollFloor(s, f);
+  const floor = payrollFloor(s, f, AI_PAYROLL_MONTHS);
   const weights = budgetWeights(s, f, cities);
   const order = cities.map((c, i) => ({ c, w: weights[i]! }));
   let left = order.reduce((a, x) => a + x.w, 0);
@@ -95,9 +95,9 @@ export function runDelegates(s: GameState): void {
   let left = weights.reduce((a, x) => a + x, 0);
   cities.forEach((c, i) => {
     const w = weights[i]!;
-    const budget = cityBudget(fs.treasury - floor, left > 0 ? w / left : 0);
+    const budget = cityBudget(fs.treasury - floor, left > 0 ? w / left : 0, CITY_BUDGET_CAP);
     left -= w;
-    cityTurn(s, f, c, rng, p, { mode: c.mode as CityPolicy['mode'], floor, budget });
+    cityTurn(s, f, c, rng, p, { mode: c.mode as CityPolicy['mode'], floor, budget, sustain: true });
   });
   saveRng(s, rng);
 }
@@ -106,6 +106,7 @@ export interface CityPolicy {
   mode: 'balanced' | 'econ' | 'military' | 'wall';
   floor: number; // 国库保底：不得把国库花到这个数以下
   budget: number; // 本城本月可动用的金钱
+  sustain?: boolean; // 征兵前核算长期军饷（委任为 true；AI 与托管者在战时不卡这一条）
   tax?: boolean; // 国库见底时是否允许征税（AI 允许，每月全国至多征一座城；玩家的委任不征税）
 }
 
@@ -113,9 +114,11 @@ export interface CityPolicy {
 const RECRUIT_UPKEEP = 63;
 /** 军饷安全垫月数：委任与 AI 都至少留足这么多个月的军饷在国库里 */
 export const PAYROLL_MONTHS = 3;
-/** 单座城每月至多动用“可花国库”的这一比例：只委任一座城时，它也花不光全国的钱 */
+/** AI（与模拟托管）的安全垫月数：手头本就不宽裕的小势力不能被它卡死，故比委任的玩家松一些；征兵前的长期结余核算两边相同 */
+export const AI_PAYROLL_MONTHS = 1.5;
+/** 委任时单座城每月至多动用“可花国库”的这一比例：只委任一座城时，它也花不光全国的钱（AI 的各城本就按权重分摊，不设此限） */
 export const CITY_BUDGET_CAP = 0.35;
-const cityBudget = (spendable: number, share: number): number => Math.max(0, spendable) * Math.min(share, CITY_BUDGET_CAP);
+const cityBudget = (spendable: number, share: number, cap = 1): number => Math.max(0, spendable) * Math.min(share, cap);
 
 /** 全国每月的军饷（金）与收入（不计围城），及两者之差 */
 export function monthlyBalance(s: GameState, f: number): { income: number; upkeep: number; net: number } {
@@ -126,9 +129,9 @@ export function monthlyBalance(s: GameState, f: number): { income: number; upkee
 }
 
 /** 军饷安全垫：国库里至少留足 3 个月军饷（并补上月收入不抵军饷的缺口），免得欠饷逃兵 */
-export function payrollFloor(s: GameState, f: number): number {
+export function payrollFloor(s: GameState, f: number, months: number = PAYROLL_MONTHS): number {
   const b = monthlyBalance(s, f);
-  return Math.max(Math.round(b.upkeep - b.income), Math.round(b.upkeep * PAYROLL_MONTHS));
+  return Math.max(Math.round(b.upkeep - b.income), Math.round(b.upkeep * months));
 }
 
 /** 各城分得预算的权重：前线 ×1.8，正被来袭 ×3，无人驻守的城为 0 */
@@ -212,7 +215,7 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
     for (const g of byStat('wu')) {
       if (recruits <= 0 || avail() < 400 || (c.pop < 12000 && !free) || (c.loyalty < 38 && !free)) break;
       // 新增的兵每月都要军饷：月结余扣掉这一批的军饷后若转负，就不再征兵（长期收支必须养得起）
-      if (!free && monthlyBalance(s, f).net < RECRUIT_UPKEEP) break;
+      if (!free && pol.sustain && monthlyBalance(s, f).net < RECRUIT_UPKEEP) break;
       if (cmdRecruit(s, c.id, g.id).ok) recruits--;
     }
   }
@@ -283,7 +286,7 @@ function maybeTruce(s: GameState, f: number, rng: Rng): void {
     }
   }
   if (worst >= 0 && ratioMax > 1.8 && rng.chance(0.6)) {
-    if (s.factions[f]!.treasury > 900 + payrollFloor(s, f)) cmdTruce(s, f, worst, mine[0]!.id);
+    if (s.factions[f]!.treasury > 900 + payrollFloor(s, f, AI_PAYROLL_MONTHS)) cmdTruce(s, f, worst, mine[0]!.id);
   }
 }
 

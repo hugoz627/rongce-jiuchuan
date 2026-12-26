@@ -3,7 +3,9 @@
 import { CityState, GameState, GeneralState, QuestState } from './types';
 import { Cond, StatKey, questDef } from '../data/quests';
 import { captivesIn, effWu, effZhi, freeGeneralsIn, generalPower, generalsInCity, ownerCities, troopCap } from './world';
-import { cityHarvest, cityUpkeep, cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdHire, cmdRecruit, cmdRelief, cmdReward, cmdSearch, cmdTrain, cmdTruce } from './economy';
+import { CmdResult, cityHarvest, cityUpkeep, cmdAssign, cmdCaptive, cmdTrain } from './economy';
+import * as E from './economy';
+import { payrollFloor } from './ai';
 import { armyTroops, cmdTransport, dispatchArmy } from './campaign';
 import { evalCond } from './quests';
 import { cityDefense } from './ai';
@@ -12,6 +14,19 @@ import { NEIGHBORS } from '../data/map';
 import { cityDistance } from './world';
 
 const gold = (s: GameState) => s.factions[s.player]!.treasury;
+/** 托管者也像稳妥的玩家一样：花钱不动用军饷安全垫（国库是全国共用的，不守这条就会把全国军饷花光、逃兵） */
+const spendable = (s: GameState) => gold(s) - payrollFloor(s, s.player, 0.5);
+function guarded<A extends unknown[]>(f: (s: GameState, ...a: A) => CmdResult) {
+  return (s: GameState, ...a: A): CmdResult => (spendable(s) > 200 ? f(s, ...a) : { ok: false, msg: '国库吃紧，保留军饷' });
+}
+const cmdBuild = guarded(E.cmdBuild);
+const cmdDevelop = guarded(E.cmdDevelop);
+const cmdHire = guarded(E.cmdHire);
+const cmdRecruit = guarded(E.cmdRecruit);
+const cmdRelief = guarded(E.cmdRelief);
+const cmdReward = guarded(E.cmdReward);
+const cmdSearch = guarded(E.cmdSearch);
+const cmdTruce = guarded(E.cmdTruce);
 const idle = (s: GameState, c: CityState) => generalsInCity(s, c.id, s.player).filter((g) => !g.acted);
 const wise = (s: GameState, c: CityState) => idle(s, c).sort((a, b) => effZhi(s, b) - effZhi(s, a))[0];
 
@@ -26,7 +41,7 @@ function secure(s: GameState): void {
     const foes = NEIGHBORS[c.id]!.map((n) => s.cities[n]!).filter((x) => x.owner !== me && !truceActive(s, me, x.owner));
     if (!foes.length) continue;
     const threat = Math.max(...foes.map((x) => cityDefense(s, x)), s.armies.filter((a) => a.faction !== me && a.path[a.path.length - 1] === c.id).reduce((a, x) => a + armyTroops(s, x), 0) * 1.3);
-    for (let i = 0; i < 2 && cityDefense(s, c) < threat * 1.1; i++) { const g = idle(s, c).sort((a, b) => effWu(s, b) - effWu(s, a))[0]; if (!g || gold(s) < 350 || (!sustainable(s, c) && !besieged(s, c.id)) || !cmdRecruit(s, c.id, g.id).ok) break; }
+    for (let i = 0; i < 2 && cityDefense(s, c) < threat * 1.1; i++) { const g = idle(s, c).sort((a, b) => effWu(s, b) - effWu(s, a))[0]; if (!g || gold(s) < 350 || (!sustainable(s, c) && !besieged(s, c.id)) || !E.cmdRecruit(s, c.id, g.id).ok) break; }
     for (const g of generalsInCity(s, c.id, me)) if (c.reserve > 0) cmdAssign(s, c.id, g.id, g.unit, troopCap(s, g), g.formation);
   }
 }
@@ -115,7 +130,7 @@ const weakest = (s: GameState, ok?: (c: CityState) => boolean) => adjacent(s, ok
 function seekTruce(s: GameState, f: number): void {
   if (truceActive(s, s.player, f) || !s.factions[f]!.alive) return;
   const mine = ownerCities(s, s.player);
-  for (let i = 0; i < 2 && mine.length && gold(s) >= 900; i++) {
+  for (let i = 0; i < 2 && mine.length && spendable(s) >= 900; i++) {
     cmdTruce(s, s.player, f, mine[0]!.id);
     if (truceActive(s, s.player, f)) return;
   }
@@ -196,6 +211,6 @@ export function runQuestPilot(s: GameState): number {
   // 守成类终章：条件齐备后也不轻举妄动
   if (act.some((q) => { const d = questDef(q.def)!; return d.layer === 'main' && d.objectives.some((c) => c.t === 'allLoyalty') && !d.objectives.some((c) => c.t === 'cities' && c.plus); })) think = Math.min(think, 0.35);
   // 留住主线人物
-  for (const c of ownerCities(s, s.player)) for (const g of generalsInCity(s, c.id, s.player)) if (g.loyalty < 65 && gold(s) > 700) cmdReward(s, c.id, g.id, { gold: 300 });
+  for (const c of ownerCities(s, s.player)) for (const g of generalsInCity(s, c.id, s.player)) if (g.loyalty < 65 && spendable(s) > 700) cmdReward(s, c.id, g.id, { gold: 300 });
   return think;
 }
