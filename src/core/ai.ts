@@ -6,7 +6,7 @@ import {
   freeGeneralsIn, cityDef, factionGenerals,
 } from './world';
 import {
-  cityIncome, cityUpkeep, cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdRelief, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
+  cityBesieged, cityIncome, cityUpkeep, cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdRelief, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
 } from './economy';
 import { dispatchArmy, armyTroops } from './campaign';
 import { FACTIONS } from '../data/factions';
@@ -65,7 +65,7 @@ export function runAI(s: GameState, f: number, opts: { think?: number } = {}): v
   const order = cities.map((c, i) => ({ c, w: weights[i]! }));
   let left = order.reduce((a, x) => a + x.w, 0);
   for (const { c, w } of order) {
-    const budget = Math.max(0, fs.treasury - floor) * (left > 0 ? w / left : 0);
+    const budget = cityBudget(fs.treasury - floor, left > 0 ? w / left : 0);
     left -= w;
     if (!rng.chance(Math.min(1, think + 0.1))) continue;
     cityTurn(s, f, c, rng, p, { mode: 'balanced', floor, budget, tax: true });
@@ -95,7 +95,7 @@ export function runDelegates(s: GameState): void {
   let left = weights.reduce((a, x) => a + x, 0);
   cities.forEach((c, i) => {
     const w = weights[i]!;
-    const budget = Math.max(0, fs.treasury - floor) * (left > 0 ? w / left : 0);
+    const budget = cityBudget(fs.treasury - floor, left > 0 ? w / left : 0);
     left -= w;
     cityTurn(s, f, c, rng, p, { mode: c.mode as CityPolicy['mode'], floor, budget });
   });
@@ -109,12 +109,26 @@ export interface CityPolicy {
   tax?: boolean; // 国库见底时是否允许征税（AI 允许，每月全国至多征一座城；玩家的委任不征税）
 }
 
-/** 军饷安全垫：下月军饷超出下月收入的部分必须留在国库里，免得欠饷逃兵 */
-export function payrollFloor(s: GameState, f: number): number {
+/** 一次征兵（至多约 700 人）带来的每月军饷 */
+const RECRUIT_UPKEEP = 63;
+/** 军饷安全垫月数：委任与 AI 都至少留足这么多个月的军饷在国库里 */
+export const PAYROLL_MONTHS = 3;
+/** 单座城每月至多动用“可花国库”的这一比例：只委任一座城时，它也花不光全国的钱 */
+export const CITY_BUDGET_CAP = 0.35;
+const cityBudget = (spendable: number, share: number): number => Math.max(0, spendable) * Math.min(share, CITY_BUDGET_CAP);
+
+/** 全国每月的军饷（金）与收入（不计围城），及两者之差 */
+export function monthlyBalance(s: GameState, f: number): { income: number; upkeep: number; net: number } {
   let up = 0;
   let inc = 0;
-  for (const c of ownerCities(s, f)) { up += cityUpkeep(s, c).gold; inc += cityIncome(s, c); }
-  return Math.max(0, Math.round(up - inc));
+  for (const c of ownerCities(s, f)) { up += cityUpkeep(s, c).gold; inc += cityBesieged(s, c) ? 0 : cityIncome(s, c); }
+  return { income: inc, upkeep: up, net: inc - up };
+}
+
+/** 军饷安全垫：国库里至少留足 3 个月军饷（并补上月收入不抵军饷的缺口），免得欠饷逃兵 */
+export function payrollFloor(s: GameState, f: number): number {
+  const b = monthlyBalance(s, f);
+  return Math.max(Math.round(b.upkeep - b.income), Math.round(b.upkeep * PAYROLL_MONTHS));
 }
 
 /** 各城分得预算的权重：前线 ×1.8，正被来袭 ×3，无人驻守的城为 0 */
@@ -197,6 +211,8 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
   if (needRecruit && c.food > cityUpkeep(s, c).food * 3) {
     for (const g of byStat('wu')) {
       if (recruits <= 0 || avail() < 400 || (c.pop < 12000 && !free) || (c.loyalty < 38 && !free)) break;
+      // 新增的兵每月都要军饷：月结余扣掉这一批的军饷后若转负，就不再征兵（长期收支必须养得起）
+      if (!free && monthlyBalance(s, f).net < RECRUIT_UPKEEP) break;
       if (cmdRecruit(s, c.id, g.id).ok) recruits--;
     }
   }
@@ -221,7 +237,7 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
     if (who && avail() > 300) cmdSearch(s, c.id, who.id);
   }
   // 国库见底且民心尚可时征税
-  if (pol.tax && fs.treasury < 500 + pol.floor && c.loyalty > 60 && s.flags['tax' + f] !== months) { const who = byStat('zhi')[0]; if (who && cmdTax(s, c.id, who.id).ok) s.flags['tax' + f] = months; }
+  if (pol.tax && fs.treasury < 500 && c.loyalty > 60 && s.flags['tax' + f] !== months) { const who = byStat('zhi')[0]; if (who && cmdTax(s, c.id, who.id).ok) s.flags['tax' + f] = months; }
   // 开发
   const cap = cityDef(c.id).size === 'L' ? 1000 : cityDef(c.id).size === 'M' ? 650 : 400;
   for (const g of byStat('zhi')) {

@@ -7,7 +7,7 @@ import { captureCity, cmdTransport, remainingDays, stepArmies } from '../src/cor
 import { calcCityLoss, capitalCity, cityShare, cityWeights, settleCityLoss, SINGLE_CAP, MONTH_CAP, LOOT_SHARE } from '../src/core/treasury';
 import { generalsInCity, ownerCities, absMonth } from '../src/core/world';
 import { advanceDay } from '../src/core/game';
-import { runDelegates, runAI } from '../src/core/ai';
+import { runDelegates, runAI, payrollFloor, PAYROLL_MONTHS, monthlyBalance } from '../src/core/ai';
 import { deserialize, serialize } from '../src/core/save';
 import { hash32 } from '../src/core/rng';
 import { ArmyState, GameState } from '../src/core/types';
@@ -523,13 +523,51 @@ describe('AI 按全国需要分配国库', () => {
     expect(cs.length).toBeGreaterThanOrEqual(3);
     const stat = (c: (typeof cs)[0]) => c.farm + c.commerce + c.wall + c.fac.barracks * 300 + c.fac.stable * 300 + c.fac.forge * 300 + c.fac.academy * 300 + c.reserve;
     const before = cs.map(stat);
-    const up = cs.reduce((a, c) => a + cityUpkeep(s, c).gold, 0);
-    const inc = cs.reduce((a, c) => a + cityIncome(s, c), 0);
-    const floor = Math.max(0, up - inc);
+    const floor = payrollFloor(s, f);
     setTreasury(s, floor + 3000, f);
     runAI(s, f, { think: 1 });
     const changed = cs.filter((c, i) => stat(c) !== before[i]).length;
     expect(changed).toBeGreaterThanOrEqual(2);
     expect(treasury(s, f)).toBeGreaterThanOrEqual(floor - 1);
+  });
+});
+
+describe('委任的军饷安全垫', () => {
+  it('国库只比三个月军饷多一点时，委任不会把它花到安全垫以下', () => {
+    const s = mkGame(0, 2, 7);
+    for (const c of mine(s)) cmdSetMode(s, c.id, 'military');
+    const up = mine(s).reduce((a, c) => a + cityUpkeep(s, c).gold, 0);
+    const floor = payrollFloor(s, s.player);
+    expect(floor).toBeGreaterThanOrEqual(up * PAYROLL_MONTHS - 1);
+    setTreasury(s, floor + 500);
+    runDelegates(s);
+    expect(treasury(s)).toBeGreaterThanOrEqual(floor - 1);
+  });
+  it('只委任一座城：单月至多动用可花国库的 35%', () => {
+    const s = mkGame(0, 2, 7);
+    const c = mine(s).find((x) => generalsInCity(s, x.id, s.player).length >= 3)!;
+    cmdSetMode(s, c.id, 'balanced');
+    setTreasury(s, 40000);
+    const spendable = 40000 - payrollFloor(s, s.player);
+    runDelegates(s);
+    expect(40000 - treasury(s)).toBeLessThanOrEqual(Math.ceil(spendable * 0.35) + 700); // 末尾一笔支出允许略超预算
+  });
+  it('征兵前核算长期军饷：月结余不够养新兵时不再征兵', () => {
+    const s = mkGame(0, 2, 7);
+    const c = mine(s).find((x) => generalsInCity(s, x.id, s.player).length >= 2)!;
+    cmdSetMode(s, c.id, 'military');
+    setTreasury(s, 60000);
+    for (const x of mine(s)) { x.commerce = 0; x.pop = 20000; x.loyalty = 50; x.reserve = 0; } // 收入压到很低：月收入养不起现有的兵
+    expect(monthlyBalance(s, s.player).net).toBeLessThan(0);
+    runDelegates(s);
+    expect(c.reserve).toBe(0); // 没有征兵（编成也无兵可取）
+    // 对照：收入充足时，同样的城会征兵
+    const s2 = mkGame(0, 2, 7);
+    const c2 = mine(s2).find((x) => generalsInCity(s2, x.id, s2.player).length >= 2)!;
+    cmdSetMode(s2, c2.id, 'military');
+    setTreasury(s2, 60000);
+    c2.reserve = 0; c2.pop = 60000;
+    runDelegates(s2);
+    expect(c2.reserve + generalsInCity(s2, c2.id, s2.player).reduce((a, g) => a + g.troops, 0)).toBeGreaterThan(generalsInCity(s, c.id, s.player).reduce((a, g) => a + g.troops, 0) - 1);
   });
 });

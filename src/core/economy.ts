@@ -417,6 +417,7 @@ function payMilitary(s: GameState, f: number, cs: CityState[], income: number): 
   for (const c of cs) upkeep += cityUpkeep(s, c).gold;
   if (fs.treasury >= upkeep) { fs.treasury -= upkeep; return; }
   const d = upkeep > 0 ? (upkeep - fs.treasury) / upkeep : 0; // 缺口占军饷的比例（0~1）
+  s.flags['short' + f] = (s.flags['short' + f] ?? 0) + 1; // 记欠饷次数（模拟与测试用）
   fs.treasury = 0;
   const keep = 1 - 0.05 * d; // 全额欠饷时与旧版一致：每月逃散 5%
   for (const c of cs) {

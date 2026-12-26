@@ -12,7 +12,7 @@ import {
 } from '../core/economy';
 import { calcCityLoss, cityShare } from '../core/treasury';
 import { dispatchArmy, planPath, armySpeed, cmdTransport, transportPath, convoyDays, pathRisk, remainingDays } from '../core/campaign';
-import { payrollFloor } from '../core/ai';
+import { CITY_BUDGET_CAP, PAYROLL_MONTHS, payrollFloor } from '../core/ai';
 import { canLearn, MAX_SKILLS, skillLearnCost, formationAvailable } from '../core/generals';
 import { equipItem, unequipItem } from '../core/world';
 import { UNITS } from '../data/units';
@@ -68,7 +68,7 @@ export function openCityPanel(app: AppApi, cityId: number, tab: string = '概览
     const s = app.state;
     const city = s.cities[cityId]!;
     clear(tabs);
-    for (const t of TABS) tabs.appendChild(h('button', { class: (cur === t ? 'active' : '') + (t === '运输' ? ' hl' : ''), 'data-tab': t, onclick: () => { cur = t; render(); } }, t === '运输' ? '🚚 运输' : t));
+    for (const t of TABS) tabs.appendChild(h('button', { class: (cur === t ? 'active' : '') + (t === '运输' ? ' hl' : ''), 'data-tab': t, onclick: () => { cur = t; render(); } }, t));
     clear(body);
     const own = city.owner === s.player;
     if (!own) { body.appendChild(h('div', { class: 'bad' }, '这不是你的城池。')); return; }
@@ -103,7 +103,7 @@ function overview(app: AppApi, city: CityState, render: () => void, goTab: (t: T
   const nat = nationLine(s, city.owner);
   return h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '16px' } },
     h('div', { class: 'col grow' },
-      h('div', { class: 'row card' }, h('div', { class: 'grow dim', id: 'ov-nation' }, nat), h('button', { class: 'primary', id: 'btn-open-transport', title: '把粮草、预备兵运到别的己方城池，无需派武将', onclick: () => goTab('运输') }, '🚚 运输')),
+      h('div', { class: 'row card' }, h('div', { class: 'grow dim', id: 'ov-nation' }, nat), h('button', { class: 'primary', id: 'btn-open-transport', title: '把粮草、预备兵运到别的己方城池，无需派武将', onclick: () => goTab('运输') }, '运输')),
       h('div', { class: 'card col' },
         h('div', {}, h('span', { class: 'fdot', style: { background: FACTIONS[city.owner]!.color } }), h('b', {}, FACTIONS[city.owner]!.name), h('span', { class: 'dim' }, `  ${def.region} · ${def.size === 'L' ? '大城' : def.size === 'M' ? '中城' : '小城'} · ${{ plain: '平原', forest: '林地', hill: '山地', river: '水畔' }[def.terrain]}`)),
         statLine('农业', city.farm, cap), statLine('商业', city.commerce, cap), statLine('城防', city.wall, cap), statLine('民忠', city.loyalty)),
@@ -318,14 +318,14 @@ function delegateTab(app: AppApi, city: CityState, render: () => void): HTMLElem
   const mine = ownerCities(s, s.player);
   const set = (id: number, m: CityMode) => res(app, cmdSetMode(s, id, m), render);
   const floorInp = h('input', { type: 'number', min: 0, step: 100, value: fs.floor, id: 'dg-floor', style: { width: '110px' } }) as HTMLInputElement;
-  const allSel = h('select', { id: 'dg-all' }, ...CITY_MODES.map(([k, n]) => h('option', { value: k }, n))) as HTMLSelectElement;
+  const allSel = h('select', { id: 'dg-all' }, ...CITY_MODES.map(([k, n]) => h('option', { value: k, selected: k === city.mode }, n))) as HTMLSelectElement;
   return h('div', { class: 'col' },
     h('div', { class: 'dim', style: { lineHeight: '1.7' } }, '委任后，这座城在每月末让当月仍空闲的武将自动做事（征兵、编成、开发、修城、建设施、学技能、安民等），用的是与敌方势力相同的决策逻辑。你亲自下的命令优先（先下的命令占用武将，余下的才会自动执行）。'),
     h('div', { class: 'col card', id: 'dg-modes' }, h('b', {}, `${cityDef(city.id).name} 的管理方式`),
       ...CITY_MODES.map(([k, n, d]) => h('label', { class: 'row', style: { cursor: 'pointer' } }, h('input', { type: 'radio', name: 'dg-mode', value: k, 'data-mode': k, checked: city.mode === k, onchange: () => set(city.id, k) }), h('b', { style: { width: '80px' } }, n), h('span', { class: 'dim' }, d)))),
-    h('div', { class: 'row card' }, h('span', {}, '把全部城池（共 ' + mine.length + ' 座）都设为：'), allSel, h('button', { id: 'dg-all-go', onclick: () => { for (const c of mine) cmdSetMode(s, c.id, allSel.value as CityMode); app.toast(`已把 ${mine.length} 座城都设为“${CITY_MODES.find((m) => m[0] === allSel.value)![1]}”。`); app.refresh(); render(); } }, '应用')),
-    h('div', { class: 'row card' }, h('span', {}, '国库保底金额：'), floorInp, h('button', { id: 'dg-floor-go', onclick: () => res(app, cmdSetFloor(s, Number(floorInp.value)), render) }, '保存'),
-      h('span', { class: 'dim' }, `委任的城不会把国库花到这个数以下；另外系统会自动保留军饷安全垫（现为 ${fmt(payrollFloor(s, s.player))} 金），免得欠饷逃兵。`)));
+    h('div', { class: 'row card' }, h('span', { style: { whiteSpace: 'nowrap' } }, '把全部城池（共 ' + mine.length + ' 座）都设为：'), allSel, h('button', { id: 'dg-all-go', onclick: () => { for (const c of mine) cmdSetMode(s, c.id, allSel.value as CityMode); app.toast(`已把 ${mine.length} 座城都设为“${CITY_MODES.find((m) => m[0] === allSel.value)![1]}”。`); app.refresh(); render(); } }, '应用')),
+    h('div', { class: 'col card' }, h('div', { class: 'row' }, h('span', { style: { whiteSpace: 'nowrap' } }, '国库保底金额：'), floorInp, h('button', { id: 'dg-floor-go', style: { whiteSpace: 'nowrap', flex: 'none' }, onclick: () => res(app, cmdSetFloor(s, Number(floorInp.value)), render) }, '保存')),
+      h('div', { class: 'dim', style: { fontSize: '13px', lineHeight: '1.6' } }, `委任的城不会把国库花到这个数以下；系统另外自动保留至少 ${PAYROLL_MONTHS} 个月军饷（现为 ${fmt(payrollFloor(s, s.player))} 金），征兵前还会核算新增兵力的长期军饷，月结余不够就不征。单座城每月至多动用可花国库的 ${Math.round(CITY_BUDGET_CAP * 100)}%。`)));
 }
 
 // ================= 出征 / 调动 =================
