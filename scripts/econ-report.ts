@@ -59,4 +59,13 @@ if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/econ-report.ts')) {
   const runs: CurveRun[] = process.argv.slice(2).flatMap((f) => JSON.parse(readFileSync(f, 'utf8')) as CurveRun[]);
   const max = Math.max(...runs.map((r) => r.months.length - 1));
   console.log(table(runs, [12, 24, 36, 60].filter((m) => m <= max)).join('\n'));
+  console.log('\n“局数”只统计该月仍在进行的局；玩家覆灭或天下统一的局提前结束，不再计入后面的月份。提前结束的局数：\n');
+  console.log('| 玩家 | 难度 | 总局数 | 玩家覆灭 | 其余提前结束 |\n| --- | --- | --- | --- | --- |');
+  for (const diff of ['easy', 'normal', 'hard']) for (const kind of ['casual', 'delegate', 'expert']) {
+    const rs = runs.filter((r) => r.kind === kind && r.difficulty === diff);
+    if (!rs.length) continue;
+    const early = rs.filter((r) => r.months.length - 1 < max);
+    const dead = early.filter((r) => !r.months[r.months.length - 1]!.some((x) => x.f === r.player)).length;
+    console.log(`| ${({ casual: '少量操作', delegate: '全部委任', expert: '熟练操作' } as Record<string, string>)[kind]} | ${({ easy: '平定', normal: '逐鹿', hard: '天劫' } as Record<string, string>)[diff]} | ${rs.length} | ${dead} | ${early.length - dead} |`);
+  }
 }
