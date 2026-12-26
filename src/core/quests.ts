@@ -12,6 +12,7 @@ import { handleOwnerChange } from './politics';
 import { loreOf } from '../data/lore';
 import { ITEMS } from '../data/items';
 import { infRes } from './sandbox';
+import { onJoined } from './cheats';
 
 // ---------------- 前提判断 ----------------
 export function truceOn(s: GameState, a: number, b: number): boolean { return (s.factions[a]?.truce[b] ?? 0) > absMonth(s); }
@@ -168,6 +169,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         const c = homeCity(s);
         if (!c || (g.status !== 'free' && g.status !== 'hidden')) break;
         g.status = 'active'; g.faction = me; g.loc = c.id; g.armyId = -1; g.captor = -1; g.loyalty = Math.max(75, g.loyalty);
+        onJoined(s, g);
         addLog(s, `${g.name}前来投效。`, 'good', me, c.id);
         break;
       }
@@ -176,7 +178,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         const c = homeCity(s);
         if (!c) break;
         const near = s.generals.filter((g) => g.id >= 10 && (g.status === 'free' || g.status === 'hidden')).sort((a, b) => cityDistance(a.loc, c.id) - cityDistance(b.loc, c.id) || a.id - b.id).slice(0, e.n);
-        for (const g of near) { g.status = 'active'; g.faction = me; g.loc = c.id; g.armyId = -1; g.captor = -1; g.loyalty = Math.max(80, g.loyalty); g.troops = Math.min(e.troops, troopCap(s, g)); }
+        for (const g of near) { g.status = 'active'; g.faction = me; g.loc = c.id; g.armyId = -1; g.captor = -1; g.loyalty = Math.max(80, g.loyalty); g.troops = Math.min(e.troops, troopCap(s, g)); onJoined(s, g); }
         if (near.length) addLog(s, `${near.map((g) => g.name).join('、')}带旧部来投。`, 'good', me, c.id);
         break;
       }
@@ -189,6 +191,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         s.armies = s.armies.filter((a) => a.kind === 'transport' || a.generals.length > 0);
         for (const x of s.cities) if (x.governor === g.id) x.governor = -1;
         g.status = 'active'; g.faction = to; g.loc = c.id; g.armyId = -1; g.captor = -1; g.troops = 0; g.loyalty = Math.max(80, g.loyalty);
+        if (to === me) onJoined(s, g);
         addLog(s, `${g.name}被送往${FACTIONS[to]!.name}。`, 'event', me, c.id);
         break;
       }

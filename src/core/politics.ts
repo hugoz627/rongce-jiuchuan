@@ -5,6 +5,7 @@ import { FACTIONS } from '../data/factions';
 import { NEIGHBORS } from '../data/map';
 import { loreOf } from '../data/lore';
 import { noLoss } from './sandbox';
+import { onJoined } from './cheats';
 
 export function handleGeneralDeath(s: GameState, g: GeneralState, reason: string): void {
   if (g.status === 'active' && noLoss(s, g.faction)) return; // 体验模式：我方武将不会阵亡
@@ -39,7 +40,7 @@ export function ensureRuler(s: GameState, f: number): void {
     const cs = ownerCities(s, f);
     const volunteer = s.generals.find((g) => (g.status === 'free') && cs.some((c) => c.id === g.loc));
     if (volunteer) {
-      volunteer.faction = f; volunteer.status = 'active'; volunteer.loyalty = 90;
+      volunteer.faction = f; volunteer.status = 'active'; volunteer.loyalty = 90; onJoined(s, volunteer);
       heirs.push(volunteer);
     } else return;
   }
@@ -171,7 +172,7 @@ export function submitRemnants(s: GameState): void {
       const at = g.loc >= 0 && g.armyId < 0 ? g.loc : mine[0]!.id;
       g.armyId = -1; g.loc = at;
       if (g.id === f.ruler) { g.faction = -1; g.status = 'free'; g.troops = 0; } // 旧主归隐
-      else { g.faction = h; g.loyalty = Math.max(50, Math.min(65, g.loyalty)); }
+      else { g.faction = h; g.loyalty = Math.max(50, Math.min(65, g.loyalty)); onJoined(s, g); }
     }
     // 纳土归附：整个国库一并归入霸主（和平易主，不按城破结算）
     s.factions[h]!.treasury += s.factions[f.id]!.treasury;

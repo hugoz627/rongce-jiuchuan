@@ -158,6 +158,7 @@ export interface SandboxOpts {
   infMp: boolean; // 战斗中技力无限、技能无冷却
   noAttack: boolean; // 敌方不主动进攻
   noLoss: boolean; // 我方武将不会阵亡或被俘
+  autoMax?: boolean; // 新加入的武将自动满级（缺省视为开启）
   temp: boolean; // “直接体验”临时局：不进自动存档
 }
 

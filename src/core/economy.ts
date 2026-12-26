@@ -15,6 +15,7 @@ import { FORMATIONS } from '../data/formations';
 import { ensureRuler, handleGeneralDeath } from './politics';
 import { hasRes, infRes, instantBuild, markActed, spendRes } from './sandbox';
 import { REMIT_MONTHS } from './treasury';
+import { onJoined } from './cheats';
 
 export const HIST_MONTHS = 6;
 
@@ -186,6 +187,7 @@ export function joinFaction(s: GameState, t: GeneralState, f: number, cityId: nu
   t.faction = f; t.status = 'active'; t.loc = cityId; t.captor = -1; t.loyalty = Math.max(60, Math.min(85, t.loyalty));
   t.acted = true;
   addLog(s, `${t.name}加入了${FACTIONS[f]!.name}。`, 'good', f, cityId);
+  onJoined(s, t);
 }
 
 export function cmdReward(s: GameState, cityId: number, targetId: number, what: { gold?: number; item?: number }): CmdResult {

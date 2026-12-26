@@ -8,12 +8,13 @@ export const SANDBOX_LABELS: Array<[keyof Omit<SandboxOpts, 'on' | 'temp'>, stri
   ['instant', '设施立即建成，学技能不受限', '建设不花钱、不等待；学技能不看等级与费用（仍需空余技能位）。', true],
   ['fastMarch', '行军加速', '我方部队行军速度提高到 4 倍。', true],
   ['infMp', '战斗技力无限、技能无冷却', '只对我方武将生效。', true],
+  ['autoMax', '新加入的武将自动满级', '登用、招降、来投的武将一入帐就升到等级上限（已在帐下的不受影响，可用“一键满级”）。', true],
   ['noAttack', '敌方不主动进攻', '敌国不会向你的城池出兵（他们之间仍会交战）。', false],
   ['noLoss', '我方武将不会阵亡或被俘', '战败、城破、寿终都不会失去武将。', false],
 ];
 
 export function defaultSandbox(temp = false): SandboxOpts {
-  return { on: true, infRes: true, infActions: true, instant: true, fastMarch: true, infMp: true, noAttack: false, noLoss: false, temp };
+  return { on: true, infRes: true, infActions: true, instant: true, fastMarch: true, infMp: true, autoMax: true, noAttack: false, noLoss: false, temp };
 }
 
 export const sandboxOf = (s: GameState): SandboxOpts | null => (s.sandbox?.on ? s.sandbox : null);

@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { asOldFormat, mkGame, playerCity, setTreasury, treasury } from './helpers';
 import { defaultSandbox, sandboxCopy, SANDBOX_LABELS, infRes } from '../src/core/sandbox';
-import { cmdAssign, cmdBuild, cmdDevelop, cmdLearn, cmdRecruit, cmdReward, processMonth, COST } from '../src/core/economy';
+import { cmdAssign, cmdBuild, cmdDevelop, cmdLearn, cmdRecruit, cmdReward, joinFaction, processMonth, COST } from '../src/core/economy';
+import { anyBelowMax, cmdFillLoyalty, cmdFillTroops, cmdMaxLevel, cmdMaxLevelAll } from '../src/core/cheats';
+import { MAX_LEVEL, gainExp } from '../src/core/generals';
+import { expNeed } from '../src/core/world';
+import { GENERALS } from '../src/data/generals';
+import { checkAmbitions } from '../src/core/lore';
 import { armySpeed, dispatchArmy } from '../src/core/campaign';
 import { generalsInCity, ownerCities, troopCap } from '../src/core/world';
 import { captureGeneral, handleGeneralDeath } from '../src/core/politics';
@@ -14,7 +19,7 @@ import { SKILLS } from '../src/data/skills';
 import { SAVE_VERSION } from '../src/core/types';
 import { KV, autoSave, checksum, deserialize, readSlot, serialize, slotMeta, writeSlot } from '../src/core/save';
 import { evalCond, startQuest } from '../src/core/quests';
-import { buildDirectBattle, createStoryGame, listChapters } from '../src/core/direct';
+import { buildDirectBattle, createStoryGame, listChapters, toBGeneral } from '../src/core/direct';
 import { STORY_OF, SCENES, questDef } from '../src/data/quests';
 import { resolveScene } from '../src/core/quests';
 
@@ -28,9 +33,10 @@ const cityOfF = (s: ReturnType<typeof mkGame>, f: number) => ownerCities(s, f).f
 const sbx = (s = mkGame(0, 0, 3), o: Partial<ReturnType<typeof defaultSandbox>> = {}) => { s.sandbox = { ...defaultSandbox(), ...o }; return s; };
 
 describe('体验模式：开关与默认', () => {
-  it('默认七项：五项打开，“敌方不主动进攻”“武将不阵亡”关闭', () => {
+  it('默认八项：六项打开（含新增“新加入的武将自动满级”），“敌方不主动进攻”“武将不阵亡”关闭', () => {
     const d = defaultSandbox();
-    expect(SANDBOX_LABELS.length).toBe(7);
+    expect(SANDBOX_LABELS.length).toBe(8);
+    expect(d.autoMax).toBe(true);
     for (const [k, , , def] of SANDBOX_LABELS) expect(d[k]).toBe(def);
     expect(d.noAttack).toBe(false);
     expect(d.noLoss).toBe(false);
@@ -324,3 +330,138 @@ describe('直接体验', () => {
 
 import { fastMarch } from '../src/core/sandbox';
 const fastMarchFor = (s: ReturnType<typeof mkGame>, f: number) => fastMarch(s, f);
+
+
+describe('体验模式：一键满级与补兵、补忠诚', () => {
+  const lvlKeys = (g: ReturnType<typeof mkGame>['generals'][0]) => ({ lv: g.lv, exp: g.exp, wu: g.wu, zhi: g.zhi, maxHp: g.maxHp, maxMp: g.maxMp, wuF: g.wuF, zhiF: g.zhiF });
+  it('一键满级与逐级升上去的结果完全一致（属性成长、体力技力、统兵上限）', () => {
+    for (const gid of [0, 11, 16, 45, 90]) {
+      const a = sbx(mkGame(0, 0, 3));
+      const b = mkGame(0, 0, 3);
+      for (const s of [a, b]) { const g = s.generals[gid]!; g.status = 'active'; g.faction = s.player; g.loc = playerCity(s).id; g.exp = 17; }
+      expect(cmdMaxLevel(a, gid).ok).toBe(true);
+      const g = b.generals[gid]!;
+      while (g.lv < MAX_LEVEL) gainExp(b, g, expNeed(g.lv) - g.exp, true);
+      expect(lvlKeys(a.generals[gid]!)).toEqual(lvlKeys(g));
+      expect(troopCap(a, a.generals[gid]!)).toBe(troopCap(b, g));
+      expect(a.generals[gid]!.lv).toBe(MAX_LEVEL);
+    }
+  });
+  it('不占行动次数；已满级再点被拒；行军途中的武将也能升', () => {
+    const s = sbx(mkGame(0, 0, 3), { infActions: false });
+    const c = playerCity(s);
+    const gens = generalsInCity(s, c.id, s.player);
+    const g = gens[0]!;
+    g.acted = false;
+    expect(cmdMaxLevel(s, g.id).ok).toBe(true);
+    expect(g.acted).toBe(false);
+    expect(cmdMaxLevel(s, g.id).ok).toBe(false);
+    const m = gens[1]!;
+    m.troops = Math.max(m.troops, 300);
+    expect(dispatchArmy(s, c.id, [m.id], NEIGHBORS[c.id]![0]!).ok).toBe(true);
+    expect(m.armyId).toBeGreaterThanOrEqual(0);
+    const r = cmdMaxLevelAll(s);
+    expect(r.ok).toBe(true);
+    expect(m.lv).toBe(MAX_LEVEL);
+    expect(r.msg).toMatch(/\d+ 人升到 30 级/);
+    expect(cmdMaxLevelAll(s).msg).toContain('都已满级');
+  });
+  it('只对我方在帐武将生效：敌方、被俘、在野的不受影响；本城版只升本城', () => {
+    const s = sbx(mkGame(0, 0, 3));
+    const foe = generalsInCity(s, cityOfF(s, 1).id, 1)[0]!;
+    const foeLv = foe.lv;
+    const cap = s.generals.find((g) => g.status === 'active' && g.faction >= 2 && !s.factions.some((f) => f.ruler === g.id))!;
+    captureGeneral(s, cap, s.player, playerCity(s).id);
+    const capLv = cap.lv;
+    const free = s.generals.find((g) => g.status === 'free' || g.status === 'hidden')!;
+    const freeLv = free.lv;
+    const home = playerCity(s);
+    const other = ownerCities(s, s.player).find((c) => c.id !== home.id && generalsInCity(s, c.id, s.player).length > 0);
+    const otherLv = other ? generalsInCity(s, other.id, s.player).map((g) => g.lv) : [];
+    cmdMaxLevelAll(s, home.id);
+    expect(generalsInCity(s, home.id, s.player).every((g) => g.lv === MAX_LEVEL)).toBe(true);
+    if (other) expect(generalsInCity(s, other.id, s.player).map((g) => g.lv)).toEqual(otherLv);
+    cmdMaxLevelAll(s);
+    expect(foe.lv).toBe(foeLv);
+    expect(cap.lv).toBe(capLv);
+    expect(free.lv).toBe(freeLv);
+    expect(cmdMaxLevel(s, foe.id).ok).toBe(false);
+    expect(cmdMaxLevel(s, cap.id).ok).toBe(false);
+  });
+  it('正式局没有入口，核心函数也拒绝，状态不变', () => {
+    const s = mkGame(0, 0, 3);
+    const before = JSON.stringify(s);
+    const g = generalsInCity(s, playerCity(s).id, s.player)[0]!;
+    for (const r of [cmdMaxLevel(s, g.id), cmdMaxLevelAll(s), cmdMaxLevelAll(s, playerCity(s).id), cmdFillTroops(s), cmdFillLoyalty(s)]) { expect(r.ok).toBe(false); expect(r.msg).toContain('体验模式'); }
+    expect(JSON.stringify(s)).toBe(before);
+    expect(anyBelowMax(s)).toBe(true); // 仅供界面判断；正式局界面不渲染按钮
+  });
+  it('全国兵力补满按新的统兵上限补足，兵种阵形不变；全国忠诚补满；敌方不受影响', () => {
+    const s = sbx(mkGame(0, 0, 3));
+    const gens = s.generals.filter((g) => g.status === 'active' && g.faction === s.player);
+    const kinds = gens.map((g) => [g.unit, g.formation]);
+    const foe = generalsInCity(s, cityOfF(s, 1).id, 1)[0]!;
+    const foeT = foe.troops; const foeL = foe.loyalty;
+    for (const g of gens) g.loyalty = 40;
+    cmdMaxLevelAll(s);
+    const r = cmdFillTroops(s);
+    expect(r.ok).toBe(true);
+    for (const g of gens) expect(g.troops).toBe(troopCap(s, g));
+    expect(gens.map((g) => [g.unit, g.formation])).toEqual(kinds);
+    expect(foe.troops).toBe(foeT);
+    expect(cmdFillTroops(s).msg).toContain('都已补满');
+    expect(cmdFillLoyalty(s).ok).toBe(true);
+    expect(gens.every((g) => g.loyalty === 100)).toBe(true);
+    expect(foe.loyalty).toBe(foeL);
+  });
+  it('新加入的武将自动满级（开关默认开）；关掉后不升；正式局不升', () => {
+    const join = (s: ReturnType<typeof mkGame>) => { const t = s.generals.find((g) => g.status === 'free' || g.status === 'hidden')!; t.lv = 3; joinFaction(s, t, s.player, playerCity(s).id); return t; };
+    expect(join(sbx(mkGame(0, 0, 3))).lv).toBe(MAX_LEVEL);
+    expect(join(sbx(mkGame(0, 0, 3), { autoMax: false })).lv).toBe(3);
+    expect(join(mkGame(0, 0, 3)).lv).toBe(3);
+    const old = sbx(mkGame(0, 0, 3)); delete (old.sandbox as { autoMax?: boolean }).autoMax; // 旧的体验存档没有此字段，视为开启
+    expect(join(old).lv).toBe(MAX_LEVEL);
+  });
+  it('依赖等级的目标、志向正常触发，志向与奖励只发一次', () => {
+    const s = sbx(mkGame(0, 2, 1));
+    const q = startQuest(s, 'xs1', {});
+    expect(q).not.toBeNull();
+    const g = mineOf(s)[0]!;
+    g.lv = 2;
+    expect(evalCond(s, q!, { t: 'level', gen: g.id, v: MAX_LEVEL }).ok).toBe(false);
+    cmdMaxLevel(s, g.id);
+    expect(evalCond(s, q!, { t: 'level', gen: g.id, v: MAX_LEVEL }).ok).toBe(true);
+    const sk0 = g.skills.length;
+    checkAmbitions(s); checkAmbitions(s); checkAmbitions(s);
+    const sk1 = g.skills.length;
+    const lines = s.log.filter((l) => l.text.includes(`${g.name}的志向达成`)).length;
+    expect(lines).toBeLessThanOrEqual(1);
+    checkAmbitions(s);
+    expect(g.skills.length).toBe(sk1);
+    expect(sk1).toBeGreaterThanOrEqual(sk0);
+  });
+  it('满级后的存档往返无损', () => {
+    const s = sbx(mkGame(0, 0, 3));
+    cmdMaxLevelAll(s);
+    cmdFillTroops(s);
+    const r = deserialize(serialize(s));
+    expect(r.ok).toBe(true);
+    if (r.ok) { expect(JSON.stringify(r.state)).toBe(JSON.stringify(s)); expect(r.state.generals.filter((g) => g.faction === 0 && g.status === 'active').every((g) => g.lv === MAX_LEVEL)).toBe(true); }
+  });
+  it('直接开战：武将等级可选，默认满级，与逐级升级的属性一致', () => {
+    const u = { gen: 45, unit: 0, formation: 0, troops: 1000 };
+    const full = toBGeneral(u);
+    expect(full.lv).toBe(MAX_LEVEL);
+    const d = GENERALS[45]!;
+    const s = mkGame();
+    const g = s.generals[45]!;
+    while (g.lv < MAX_LEVEL) gainExp(s, g, expNeed(g.lv) - g.exp, true);
+    expect([full.wu, full.zhi, full.maxHp, full.maxMp]).toEqual([g.wu, g.zhi, g.maxHp, g.maxMp]);
+    const low = toBGeneral({ ...u, lv: d.lv });
+    expect(low.lv).toBe(d.lv);
+    expect(low.wu).toBe(d.wu);
+    expect(toBGeneral({ ...u, lv: 12 }).lv).toBe(12);
+  });
+});
+
+const mineOf = (s: ReturnType<typeof mkGame>) => s.generals.filter((g) => g.status === 'active' && g.faction === s.player);

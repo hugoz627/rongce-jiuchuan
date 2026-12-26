@@ -7,6 +7,8 @@ import { UNITS } from '../data/units';
 import { FORMATIONS } from '../data/formations';
 import { STORY_OF } from '../data/quests';
 import { Terrain } from '../core/battle';
+import { MAX_LEVEL } from '../core/generals';
+import { anyBelowMax, cmdFillLoyalty, cmdFillTroops, cmdMaxLevelAll } from '../core/cheats';
 import { SANDBOX_LABELS, defaultSandbox, sandboxOf } from '../core/sandbox';
 import { SandboxOpts } from '../core/types';
 import { DirectBattle, DirectUnit, MAX_DIRECT_PER_SIDE, buildDirectBattle, createStoryGame, listChapters } from '../core/direct';
@@ -17,8 +19,8 @@ export function openDirect(app: App): void {
   let tab: 'battle' | 'story' = 'battle';
   const o: DirectBattle = {
     kind: 'field', terrain: 'plain', factionA: 0, factionB: 1, wall: 400, defenderSide: 1, freeSkills: true,
-    a: [{ gen: 0, unit: GENERALS[0]!.unit, formation: 0, troops: 2400 }],
-    b: [{ gen: 1, unit: GENERALS[1]!.unit, formation: 0, troops: 2400 }],
+    a: [{ gen: 0, unit: GENERALS[0]!.unit, formation: 0, troops: 2400, lv: MAX_LEVEL }],
+    b: [{ gen: 1, unit: GENERALS[1]!.unit, formation: 0, troops: 2400, lv: MAX_LEVEL }],
   };
   let sf = 2;
   let chap = '';
@@ -40,8 +42,9 @@ export function openDirect(app: App): void {
         h('div', { class: 'row' },
           h('select', { class: 'dunit', onchange: (e: Event) => { u.unit = Number((e.target as HTMLSelectElement).value); } }, ...UNITS.map((x) => h('option', { value: x.id, selected: x.id === u.unit }, x.name))),
           h('select', { class: 'dform', onchange: (e: Event) => { u.formation = Number((e.target as HTMLSelectElement).value); } }, ...FORMATIONS.map((x) => h('option', { value: x.id, selected: x.id === u.formation }, x.name))),
-          h('input', { class: 'dtroops', type: 'number', min: 100, max: 9000, step: 100, value: u.troops, style: { width: '80px' }, onchange: (e: Event) => { u.troops = Number((e.target as HTMLInputElement).value) || 1000; } }), '兵'))),
-      list.length < MAX_DIRECT_PER_SIDE ? h('button', { class: 'small', onclick: () => { const used = new Set([...o.a, ...o.b].map((x) => x.gen)); const id = GENERALS.find((g) => !used.has(g.id))!.id; list.push({ gen: id, unit: GENERALS[id]!.unit, formation: 0, troops: 2000 } as DirectUnit); render(); } }, '＋ 添加武将') : null);
+          h('input', { class: 'dtroops', type: 'number', min: 100, max: 9000, step: 100, value: u.troops, style: { width: '80px' }, onchange: (e: Event) => { u.troops = Number((e.target as HTMLInputElement).value) || 1000; } }), '兵',
+          h('input', { class: 'dlv', type: 'number', min: 1, max: MAX_LEVEL, step: 1, value: u.lv ?? MAX_LEVEL, style: { width: '56px' }, title: '武将等级（默认满级）', onchange: (e: Event) => { u.lv = Math.max(1, Math.min(MAX_LEVEL, Number((e.target as HTMLInputElement).value) || MAX_LEVEL)); } }), '级'))),
+      list.length < MAX_DIRECT_PER_SIDE ? h('button', { class: 'small', onclick: () => { const used = new Set([...o.a, ...o.b].map((x) => x.gen)); const id = GENERALS.find((g) => !used.has(g.id))!.id; list.push({ gen: id, unit: GENERALS[id]!.unit, formation: 0, troops: 2000, lv: MAX_LEVEL } as DirectUnit); render(); } }, '＋ 添加武将') : null);
   };
 
   const renderBattle = () => {
@@ -101,9 +104,15 @@ export function openSandboxPanel(app: App): void {
       h('button', { class: 'primary', id: 'btn-sbx-enable', onclick: () => { m.close(); app.enableSandbox(); } }, '开启体验模式（另存为体验存档）'));
     return;
   }
+  const act = (f: () => { ok: boolean; msg: string }) => () => { const r = f(); app.toast(r.msg, !r.ok); app.sfx(r.ok ? 'ok' : 'err'); app.refresh(); m.close(); openSandboxPanel(app); };
+  body.append(h('div', { class: 'card col', id: 'sbx-oneclick' }, h('b', {}, '一键便利（只在体验模式可用，不占行动次数）'),
+    h('div', { class: 'row', style: { flexWrap: 'wrap' } },
+      h('button', { id: 'btn-maxlv-all', disabled: !anyBelowMax(s), onclick: act(() => cmdMaxLevelAll(s)) }, anyBelowMax(s) ? '全国武将全部满级' : '全国武将已全部满级'),
+      h('button', { id: 'btn-fill-troops', onclick: act(() => cmdFillTroops(s)) }, '全国兵力补满'),
+      h('button', { id: 'btn-fill-loyalty', onclick: act(() => cmdFillLoyalty(s)) }, '全国忠诚补满'))));
   body.append(h('div', { class: 'dim' }, sb.temp ? '这是一局临时的体验局（直接进剧情），不会自动存档。' : '体验局只能存入“体验存档位”，不会覆盖正式存档。'));
   for (const [key, label, hint] of SANDBOX_LABELS) {
-    body.append(h('label', { class: 'row', style: { cursor: 'pointer' } }, h('input', { type: 'checkbox', id: 'sbx-' + key, checked: !!sb[key], onchange: (e: Event) => { sb[key] = (e.target as HTMLInputElement).checked; app.refresh(); } }),
+    body.append(h('label', { class: 'row', style: { cursor: 'pointer' } }, h('input', { type: 'checkbox', id: 'sbx-' + key, checked: key === 'autoMax' ? sb.autoMax !== false : !!sb[key], onchange: (e: Event) => { sb[key] = (e.target as HTMLInputElement).checked; app.refresh(); } }),
       h('div', {}, h('div', {}, label), h('div', { class: 'dim', style: { fontSize: '12px' } }, hint))));
   }
 }

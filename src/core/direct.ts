@@ -2,6 +2,7 @@
 import { BGeneral, BattleSetup, Terrain } from './battle';
 import { GameState } from './types';
 import { createGame } from './world';
+import { MAX_LEVEL, statsAtLevel } from './generals';
 import { startQuest } from './quests';
 import { defaultSandbox } from './sandbox';
 import { SCENARIOS } from '../data/scenarios';
@@ -11,7 +12,7 @@ import { UNITS } from '../data/units';
 import { SCENES, STORY_OF, questDef } from '../data/quests';
 
 // ---------------- 直接开战 ----------------
-export interface DirectUnit { gen: number; unit: number; formation: number; troops: number }
+export interface DirectUnit { gen: number; unit: number; formation: number; troops: number; lv?: number } // lv 缺省为等级上限
 export interface DirectBattle {
   kind: 'field' | 'siege';
   terrain: Terrain;
@@ -30,8 +31,9 @@ export function toBGeneral(u: DirectUnit): BGeneral {
   const d = GENERALS[u.gen]!;
   const unit = UNITS[u.unit] ? u.unit : d.unit;
   const form = FORMATIONS[u.formation] ? u.formation : 0;
+  const st = statsAtLevel(d, u.lv ?? MAX_LEVEL);
   return {
-    id: d.id, name: d.name, wu: d.wu, zhi: d.zhi, lv: d.lv, maxHp: d.maxHp, maxMp: d.maxMp, unit, troops: Math.max(100, Math.round(u.troops)),
+    id: d.id, name: d.name, wu: st.wu, zhi: st.zhi, lv: st.lv, maxHp: st.maxHp, maxMp: st.maxMp, unit, troops: Math.max(100, Math.round(u.troops)),
     formation: form, skills: [...d.skills], spdBonus: 0, female: d.female,
   };
 }

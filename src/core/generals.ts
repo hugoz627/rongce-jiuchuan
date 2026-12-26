@@ -49,3 +49,26 @@ export function formationAvailable(g: GeneralState, f: number): boolean {
   if (!d) return false;
   return g.lv >= (d.req.lv ?? 0) && g.zhi >= (d.req.zhi ?? 0) || (d.req.zhi !== undefined && g.zhi >= d.req.zhi);
 }
+
+/** 武将在某等级时的 武力/智力/体力/技力：与逐级升级（gainExp）同一套成长规则，供“直接开战”等处按指定等级取值 */
+export function statsAtLevel(d: { lv: number; wu: number; zhi: number; maxHp: number; maxMp: number; grow: [number, number] }, level: number): { lv: number; wu: number; zhi: number; maxHp: number; maxMp: number } {
+  let { wu, zhi, maxHp, maxMp } = d;
+  let wuF = 0;
+  let zhiF = 0;
+  let lv = d.lv;
+  const target = Math.min(MAX_LEVEL, Math.max(1, Math.floor(level)));
+  while (lv < target) {
+    lv++;
+    wuF += d.grow[0];
+    zhiF += d.grow[1];
+    const dw = Math.floor(wuF);
+    const dz = Math.floor(zhiF);
+    wuF -= dw;
+    zhiF -= dz;
+    wu = Math.min(99, wu + dw);
+    zhi = Math.min(99, zhi + dz);
+    maxHp += 3;
+    maxMp += 2;
+  }
+  return { lv: Math.max(lv, Math.min(d.lv, target)), wu, zhi, maxHp, maxMp };
+}

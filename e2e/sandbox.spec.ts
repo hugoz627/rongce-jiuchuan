@@ -106,3 +106,62 @@ test('直接体验：任选某势力主线的某一章直接进入剧情，不�
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('rongce.save.')))).toEqual([]);
   expect(errs).toEqual([]);
 });
+
+test('体验模式一键满级：武将详情、本城、全国；全国补兵；正式局没有入口', async ({ page }) => {
+  const errs = trackErrors(page);
+  await page.addInitScript(() => { (window as any).__rongceSeed = 7; });
+  await page.goto('/');
+  await page.click('#btn-new');
+  await page.click('[data-scenario="0"]');
+  await page.click('[data-faction="2"]');
+  await page.check('#new-sbx');
+  await expect(page.locator('#new-sbx-autoMax')).toBeChecked();
+  await page.click('#btn-start');
+  await page.click('#btn-tut-skip');
+  await page.waitForSelector('#scene', { timeout: 10000 });
+  await skipScenes(page);
+  const lv = () => page.evaluate(() => { const s = (window as any).__rongce.app.state; return s.generals.filter((g: any) => g.status === 'active' && g.faction === s.player).map((g: any) => g.lv); });
+  const ids = await page.evaluate(() => { const R = (window as any).__rongce; const s = R.app.state; return s.cities.filter((c: any) => c.owner === s.player && R.core.generalsInCity(s, c.id, s.player).length >= 2).map((c: any) => c.id); });
+  // 武将详情：一键满级
+  const gid = await page.evaluate((c) => { const R = (window as any).__rongce; return R.core.generalsInCity(R.app.state, c, R.app.state.player)[0].id; }, ids[0]);
+  await page.evaluate((g) => (window as any).__rongce.app.openGeneral(g), gid);
+  await page.click('#btn-maxlv');
+  expect(await page.evaluate((g) => (window as any).__rongce.app.state.generals[g].lv, gid)).toBe(30);
+  await expect(page.locator('#btn-maxlv')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  // 城池内政页：本城武将全部满级
+  await page.evaluate((c) => (window as any).__rongce.app.openCity(c, '内政'), ids[1] ?? ids[0]);
+  await page.click('#btn-maxlv-city');
+  expect(await page.evaluate((c) => { const R = (window as any).__rongce; return R.core.generalsInCity(R.app.state, c, R.app.state.player).every((g: any) => g.lv === 30); }, ids[1] ?? ids[0])).toBe(true);
+  await expect(page.locator('#btn-maxlv-city')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  // 体验面板：全国满级、补兵、补忠诚
+  await page.click('#sbx-badge');
+  await page.click('#btn-maxlv-all');
+  expect((await lv()).every((x: number) => x === 30)).toBe(true);
+  await expect(page.locator('#btn-maxlv-all')).toBeDisabled();
+  await page.click('#btn-fill-troops');
+  expect(await page.evaluate(() => { const R = (window as any).__rongce; const s = R.app.state; return s.generals.filter((g: any) => g.status === 'active' && g.faction === s.player).every((g: any) => g.troops === R.core.troopCap(s, g)); })).toBe(true);
+  await page.click('#btn-fill-loyalty');
+  expect(await page.evaluate(() => { const s = (window as any).__rongce.app.state; return s.generals.filter((g: any) => g.status === 'active' && g.faction === s.player).every((g: any) => g.loyalty === 100); })).toBe(true);
+  // 敌方不受影响
+  expect(await page.evaluate(() => { const s = (window as any).__rongce.app.state; return s.generals.filter((g: any) => g.status === 'active' && g.faction >= 0 && g.faction !== s.player).every((g: any) => g.lv < 30); })).toBe(true);
+  expect(errs).toEqual([]);
+});
+
+test('正式局：武将详情、内政页、体验面板都没有满级入口', async ({ page }) => {
+  const errs = trackErrors(page);
+  await startGame(page, 2, 0);
+  const gid = await page.evaluate(() => { const R = (window as any).__rongce; const s = R.app.state; return s.generals.find((g: any) => g.status === 'active' && g.faction === s.player).id; });
+  await page.evaluate((g) => (window as any).__rongce.app.openGeneral(g), gid);
+  await expect(page.locator('#btn-maxlv')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { const R = (window as any).__rongce; R.app.openCity(R.app.homeCity(), '内政'); });
+  await expect(page.locator('#btn-maxlv-city')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.click('#btn-set');
+  await page.click('#btn-set-sbx');
+  await expect(page.locator('#btn-maxlv-all')).toHaveCount(0);
+  await expect(page.locator('#btn-sbx-enable')).toBeVisible();
+  expect(errs).toEqual([]);
+});

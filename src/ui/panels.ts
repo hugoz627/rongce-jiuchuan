@@ -13,7 +13,7 @@ import {
 import { calcCityLoss, cityShare } from '../core/treasury';
 import { dispatchArmy, planPath, armySpeed, cmdTransport, transportPath, convoyDays, pathRisk, remainingDays } from '../core/campaign';
 import { CITY_BUDGET_CAP, PAYROLL_MONTHS, payrollFloor } from '../core/ai';
-import { canLearn, MAX_SKILLS, skillLearnCost, formationAvailable } from '../core/generals';
+import { canLearn, MAX_LEVEL, MAX_SKILLS, skillLearnCost, formationAvailable } from '../core/generals';
 import { equipItem, unequipItem } from '../core/world';
 import { UNITS } from '../data/units';
 import { FORMATIONS } from '../data/formations';
@@ -25,7 +25,8 @@ import { GENERALS } from '../data/generals';
 import { TRAIT_DESC, loreOf, RelKind } from '../data/lore';
 import { ambitionProgress } from '../core/lore';
 import { resTxt } from './sbx';
-import { infRes, instantBuild } from '../core/sandbox';
+import { infRes, instantBuild, sandboxOf } from '../core/sandbox';
+import { anyBelowMax, cmdMaxLevel, cmdMaxLevelAll } from '../core/cheats';
 
 const facName = { barracks: '兵营', stable: '马厩', forge: '工坊', academy: '书院' } as const;
 const facDesc = {
@@ -167,6 +168,7 @@ function domestic(app: AppApi, city: CityState, cmd: string, setCmd: (c: string)
   const idleN = gens.filter((g) => !g.acted).length;
   const batch = (k: BatchKind) => { const r = cmdBatch(s, city.id, k); msg.textContent = r.msg; msg.className = r.ok ? 'good' : 'bad'; app.toast(r.msg, !r.ok); app.sfx(r.ok ? 'ok' : 'err'); app.refresh(); render(); msg.textContent = r.msg; };
   return h('div', { class: 'col' },
+    sandboxOf(s) ? h('div', { class: 'row card', id: 'sbx-city-row' }, h('b', {}, '体验模式：'), h('button', { id: 'btn-maxlv-city', disabled: !anyBelowMax(s, city.id), title: '本城（不含行军途中）的我方武将直接升到等级上限', onclick: () => { const r = cmdMaxLevelAll(s, city.id); app.toast(r.msg, !r.ok); app.sfx(r.ok ? 'ok' : 'err'); app.refresh(); render(); } }, anyBelowMax(s, city.id) ? '本城武将全部满级' : '本城武将已全部满级')) : null,
     h('div', { class: 'row card', id: 'batch-row', style: { flexWrap: 'wrap' } }, h('b', {}, `本城空闲武将（${idleN}）全部执行：`),
       ...(['farm', 'commerce', 'wall', 'recruit', 'train', 'relief'] as BatchKind[]).map((k) => h('button', { class: 'small', 'data-batch': k, disabled: idleN === 0, onclick: () => batch(k) }, BATCH_LABELS[k]))),
     h('div', { class: 'row', style: { flexWrap: 'wrap' } }, ...COMMANDS.map(([k, name]) => h('button', { class: cmd === k ? 'active' : '', 'data-cmd': k, onclick: () => setCmd(k) }, name))),
@@ -468,9 +470,11 @@ export function openGeneralPanel(app: AppApi, id: number): ModalHandle {
     }
     const u = UNITS[g.unit]!;
     const info = h('div', { class: 'card' }, h('div', { class: 'dim' }, `当前：${u.name} ${fmt(g.troops)} 人 · ${FORMATIONS[g.formation]!.name}`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `克制：${u.counters.map((c) => UNITS[c]!.name).join('、')} 被克：${UNITS.filter((x) => x.counters.includes(u.id)).map((x) => x.name).join('、')}`));
-    const actions = canEdit && city ? h('div', { class: 'row' },
-      h('button', { onclick: () => res(app, cmdGovernor(s, city.id, g.id), render) }, '任命为太守'),
-      h('button', { onclick: () => res(app, cmdReward(s, city.id, g.id, { gold: COST.reward }), render) }, `赏金 ${COST.reward}`)) : null;
+    const maxBtn = sandboxOf(s) && mine ? h('button', { class: 'primary', id: 'btn-maxlv', disabled: g.lv >= MAX_LEVEL, title: g.lv >= MAX_LEVEL ? '已是满级' : '直接升到等级上限（体验模式）', onclick: () => res(app, cmdMaxLevel(s, g.id), render) }, g.lv >= MAX_LEVEL ? '已满级' : '一键满级') : null;
+    const actions = (canEdit && city) || maxBtn ? h('div', { class: 'row' }, maxBtn,
+      ...(canEdit && city ? [
+      h('button', { onclick: () => res(app, cmdGovernor(s, city!.id, g.id), render) }, '任命为太守'),
+      h('button', { onclick: () => res(app, cmdReward(s, city!.id, g.id, { gold: COST.reward }), render) }, `赏金 ${COST.reward}`)] : [])) : null;
     const tabBar = h('div', { class: 'tabs' }, h('button', { class: tab === 'attr' ? 'active' : '', 'data-gtab': 'attr', onclick: () => { tab = 'attr'; render(); } }, '属性与编成'), h('button', { class: tab === 'lore' ? 'active' : '', 'data-gtab': 'lore', onclick: () => { tab = 'lore'; render(); } }, '生平与关系'));
     body.appendChild(h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '16px' } }, left, h('div', { class: 'col grow' }, tabBar, tab === 'attr' ? [info, army, eq, sk, actions] : loreSection(app, id))));
   };
@@ -486,6 +490,7 @@ export function openGeneralList(app: AppApi): ModalHandle {
   const m = modal(app.root, '武将总览', body, { width: 920, id: 'genlist', buttons: h('button', { onclick: () => m.close() }, '关闭') });
   const render = () => {
     clear(body);
+    if (sandboxOf(s)) body.appendChild(h('div', { class: 'row card', id: 'sbx-list-row' }, h('b', {}, '体验模式：'), h('button', { id: 'btn-maxlv-all-list', disabled: !anyBelowMax(s), onclick: () => { const r = cmdMaxLevelAll(s); app.toast(r.msg, !r.ok); app.sfx(r.ok ? 'ok' : 'err'); app.refresh(); render(); } }, anyBelowMax(s) ? '全国武将全部满级' : '全国武将已全部满级')));
     const gens = s.generals.filter((g) => g.status === 'active' && g.faction === s.player).sort((a, b) => (sortKey === 'wu' ? effWu(s, b) - effWu(s, a) : sortKey === 'zhi' ? effZhi(s, b) - effZhi(s, a) : (b as any)[sortKey] - (a as any)[sortKey]));
     const th = (k: typeof sortKey, label: string) => h('th', { style: { cursor: 'pointer', color: sortKey === k ? '#f0d68a' : '' }, onclick: () => { sortKey = k; render(); } }, label + (sortKey === k ? ' ▼' : ''));
     body.appendChild(h('table', { class: 't' },

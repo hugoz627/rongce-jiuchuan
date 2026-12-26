@@ -1,32 +1,32 @@
-剧本0 种子1 玩家势力1 delegate/normal 末月城4 兵15846 城防2700 平均命令0.4
-剧本0 种子2 玩家势力2 delegate/normal 末月城6 兵13174 城防3229 平均命令0.5
-剧本0 种子3 玩家势力3 delegate/normal 末月城4 兵16279 城防2086 平均命令0.3
-剧本0 种子4 玩家势力4 delegate/normal 末月城3 兵4981 城防1167 平均命令0.4
-剧本0 种子5 玩家势力5 delegate/normal 末月城7 兵18420 城防4442 平均命令0.1
-剧本0 种子6 玩家势力6 delegate/normal 末月城1 兵3217 城防650 平均命令0.4
-剧本1 种子1 玩家势力1 delegate/normal 末月城3 兵10125 城防1883 平均命令0.3
-剧本1 种子2 玩家势力2 delegate/normal 末月城6 兵15642 城防2679 平均命令0.5
-剧本1 种子3 玩家势力4 delegate/normal 末月城5 兵19545 城防2700 平均命令0.6
-剧本1 种子4 玩家势力5 delegate/normal 末月城6 兵14553 城防3500 平均命令0.4
-剧本1 种子5 玩家势力6 delegate/normal 末月城5 兵18784 城防3585 平均命令0.5
-剧本1 种子6 玩家势力7 delegate/normal 末月城4 兵18681 城防3300 平均命令0.1
-income 第6月 玩家×1.01 AI×1.03
-income 第12月 玩家×1.00 AI×1.08
-income 第24月 玩家×1.05 AI×1.21
-income 第36月 玩家×1.11 AI×1.34
-troops 第6月 玩家×2.94 AI×2.57
-troops 第12月 玩家×3.07 AI×2.47
-troops 第24月 玩家×2.99 AI×2.52
-troops 第36月 玩家×2.88 AI×2.77
-wall 第6月 玩家×1.15 AI×1.07
-wall 第12月 玩家×1.22 AI×1.21
-wall 第24月 玩家×1.50 AI×1.55
-wall 第36月 玩家×1.82 AI×1.97
-frontWall 第6月 玩家×1.07 AI×1.10
-frontWall 第12月 玩家×1.17 AI×1.32
-frontWall 第24月 玩家×1.50 AI×1.73
-frontWall 第36月 玩家×1.77 AI×2.32
-frontTroops 第6月 玩家×3.15 AI×2.89
-frontTroops 第12月 玩家×3.17 AI×3.17
-frontTroops 第24月 玩家×3.24 AI×3.13
-frontTroops 第36月 玩家×2.97 AI×3.53
+剧本0 种子1 玩家势力1 delegate/normal 末月城4 兵12280 城防2516 平均命令0.5
+剧本0 种子2 玩家势力2 delegate/normal 末月城6 兵16022 城防3469 平均命令0.6
+剧本0 种子3 玩家势力3 delegate/normal 末月城3 兵12367 城防1839 平均命令0.5
+剧本0 种子4 玩家势力4 delegate/normal 末月城4 兵17241 城防2700 平均命令0.2
+剧本0 种子5 玩家势力5 delegate/normal 末月城7 兵19896 城防4496 平均命令0.2
+剧本0 种子6 玩家势力6 delegate/normal 末月城3 兵11365 城防1700 平均命令0.5
+剧本1 种子1 玩家势力1 delegate/normal 末月城2 兵7386 城防1050 平均命令0.3
+剧本1 种子2 玩家势力2 delegate/normal 末月城5 兵9953 城防2417 平均命令0.5
+剧本1 种子3 玩家势力4 delegate/normal 末月城6 兵22296 城防4190 平均命令0.6
+剧本1 种子4 玩家势力5 delegate/normal 末月城4 兵13029 城防2357 平均命令0.5
+剧本1 种子5 玩家势力6 delegate/normal 末月城4 兵16247 城防2700 平均命令0.4
+剧本1 种子6 玩家势力7 delegate/normal 末月城4 兵16383 城防3264 平均命令0.3
+income 第6月 玩家×0.89 AI×1.03
+income 第12月 玩家×0.94 AI×1.09
+income 第24月 玩家×1.01 AI×1.19
+income 第36月 玩家×1.17 AI×1.29
+troops 第6月 玩家×2.62 AI×2.22
+troops 第12月 玩家×2.96 AI×2.17
+troops 第24月 玩家×2.87 AI×2.33
+troops 第36月 玩家×2.90 AI×2.58
+wall 第6月 玩家×0.99 AI×1.04
+wall 第12月 玩家×1.10 AI×1.19
+wall 第24月 玩家×1.37 AI×1.53
+wall 第36月 玩家×1.83 AI×1.90
+frontWall 第6月 玩家×0.95 AI×1.06
+frontWall 第12月 玩家×1.04 AI×1.25
+frontWall 第24月 玩家×1.39 AI×1.64
+frontWall 第36月 玩家×1.85 AI×1.94
+frontTroops 第6月 玩家×2.76 AI×2.33
+frontTroops 第12月 玩家×3.15 AI×2.58
+frontTroops 第24月 玩家×3.04 AI×2.76
+frontTroops 第36月 玩家×3.08 AI×3.05
