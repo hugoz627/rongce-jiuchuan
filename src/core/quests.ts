@@ -44,7 +44,7 @@ export function playerCities(s: GameState) { return ownerCities(s, s.player); }
 
 const myGens = (s: GameState) => s.generals.filter((g) => g.status === 'active' && g.faction === s.player);
 export function totalTroops(s: GameState): number { return myGens(s).reduce((a, g) => a + g.troops, 0) + playerCities(s).reduce((a, c) => a + c.reserve, 0); }
-const sumStat = (s: GameState, k: StatKey | 'food' | 'gold' | 'pop') => playerCities(s).reduce((a, c) => a + c[k], 0);
+const sumStat = (s: GameState, k: StatKey | 'food' | 'gold' | 'pop') => (k === 'gold' ? s.factions[s.player]!.treasury : playerCities(s).reduce((a, c) => a + c[k], 0));
 const n0 = (v: number) => Math.round(v).toLocaleString('zh-CN');
 
 export function evalCond(s: GameState, q: QuestState, c: Cond): CondView {
@@ -85,7 +85,7 @@ export function evalCond(s: GameState, q: QuestState, c: Cond): CondView {
     case 'genAt': { const g = s.generals[c.gen]!; const id = cityOf(q, c.city); const ok = g.status === 'active' && g.faction === me && g.loc === id && s.cities[id]?.owner === me; return mk(ok, ok ? 1 : 0, 1, `${g.name}抵达${id >= 0 ? cityDef(id).name : '目标城池'}`); }
     case 'together': { const x = s.generals[c.a]!; const y = s.generals[c.b]!; const mine = [x, y].every((g) => g.status === 'active' && g.faction === me); const ok = mine && ((x.armyId >= 0 && x.armyId === y.armyId) || (x.loc >= 0 && x.loc === y.loc)); return mk(ok, ok ? 1 : 0, 1, `${x.name}与${y.name}同城或同军`); }
     case 'fac': { const n = playerCities(s).filter((x) => x.fac[c.kind] >= c.lv).length; return mk(n >= c.n, n, c.n, `${FAC_NAME[c.kind]}达 ${c.lv} 级的城池 ${n}/${c.n}`); }
-    case 'delivered': { const id = cityOf(q, c.city); const recs = s.deliveries.filter((d) => d.abs >= q.startAbs && d.faction === me && d.city === id); const f = recs.reduce((a, d) => a + d.food, 0); const go = recs.reduce((a, d) => a + d.gold, 0); const needF = c.food ?? 0; const needG = c.gold ?? 0; return mk(f >= needF && go >= needG, needF ? f : go, needF || needG, `向${id >= 0 ? cityDef(id).name : '目标城池'}运入${needF ? `粮 ${f}/${needF}` : ''}${needF && needG ? '、' : ''}${needG ? `金 ${go}/${needG}` : ''}`); }
+    case 'delivered': { const id = cityOf(q, c.city); const recs = s.deliveries.filter((d) => d.abs >= q.startAbs && d.faction === me && d.city === id); const f = recs.reduce((a, d) => a + d.food, 0); const needF = c.food ?? 0; return mk(f >= needF, f, needF, `向${id >= 0 ? cityDef(id).name : '目标城池'}运入粮 ${f}/${needF}（城池界面“运输”，无需派武将）`); }
     case 'noThreat': { const id = cityOf(q, c.city); const threat = s.armies.some((a) => a.faction !== me && a.path[a.path.length - 1] === id && a.kind === 'attack'); const ok = !threat && s.absDay - q.startAbs >= c.afterDays; return mk(ok, ok ? 1 : 0, 1, `${id >= 0 ? cityDef(id).name : '目标城池'}不再受敌军威胁`); }
     case 'armyGone': { const gone = !s.armies.some((a) => a.id === q.params.army); const delivered = s.deliveries.some((d) => d.army === q.params.army); return mk(gone && !delivered, gone && !delivered ? 1 : 0, 1, '在运粮队抵达前将其击溃'); }
   }
@@ -117,7 +117,14 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
   const fac = (f: number) => (f === -2 ? ctx.foe ?? target()?.owner ?? -1 : f);
   for (const e of effs) {
     switch (e.k) {
-      case 'gold': case 'food': case 'reserve': case 'pop': {
+      case 'gold': {
+        // 金钱进出国库；支出至多扣到 0
+        const fs = s.factions[me]!;
+        if (e.v >= 0) fs.treasury += e.v;
+        else if (!infRes(s, me)) fs.treasury = Math.max(0, fs.treasury + e.v);
+        break;
+      }
+      case 'food': case 'reserve': case 'pop': {
         // 支出若超过首府所存，依次从其他城池凑足；收入归首府
         const home = homeCity(s);
         if (!home) break;
@@ -136,7 +143,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         const loc = s.itemLoc[e.id]!;
         if (loc.t === 'x' || loc.t === 'c') { s.factions[me]!.stash.push(e.id); s.itemLoc[e.id] = { t: 's', id: me }; addLog(s, `获得宝物「${itemName(e.id)}」。`, 'good', me); }
         else if ((loc.t === 's' && loc.id === me) || (loc.t === 'g' && mine(loc.id))) { /* 已在我方手中 */ }
-        else { const c = homeCity(s); if (c) c.gold += 1500; addLog(s, `「${itemName(e.id)}」已为他人所有，改以 1500 金酬谢。`, 'info', me); }
+        else { s.factions[me]!.treasury += 1500; addLog(s, `「${itemName(e.id)}」已为他人所有，改以 1500 金酬谢。`, 'info', me); }
         break;
       }
       case 'flag': s.story[e.name] = e.v ?? 1; break;
@@ -149,7 +156,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         if (g.loyalty < e.below && !isRuler) {
           const at = g.loc >= 0 ? g.loc : homeCity(s)?.id ?? 0;
           for (const a of s.armies) a.generals = a.generals.filter((x) => x !== g.id);
-          s.armies = s.armies.filter((a) => a.generals.length > 0);
+          s.armies = s.armies.filter((a) => a.kind === 'transport' || a.generals.length > 0);
           g.faction = -1; g.status = 'free'; g.troops = 0; g.armyId = -1; g.loc = at;
           for (const c of s.cities) if (c.governor === g.id) c.governor = -1;
           addLog(s, `${g.name}心意已决，辞别而去。`, 'bad', me, at);
@@ -179,7 +186,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         const c = to === me ? homeCity(s) : ownerCities(s, to)[0];
         if (!c || !s.factions[to]!.alive || g.status === 'dead' || g.status === 'unborn' || (g.status === 'active' && g.faction === to) || s.factions.some((f) => f.alive && f.ruler === g.id)) break;
         for (const a of s.armies) a.generals = a.generals.filter((x) => x !== g.id);
-        s.armies = s.armies.filter((a) => a.generals.length > 0);
+        s.armies = s.armies.filter((a) => a.kind === 'transport' || a.generals.length > 0);
         for (const x of s.cities) if (x.governor === g.id) x.governor = -1;
         g.status = 'active'; g.faction = to; g.loc = c.id; g.armyId = -1; g.captor = -1; g.troops = 0; g.loyalty = Math.max(80, g.loyalty);
         addLog(s, `${g.name}被送往${FACTIONS[to]!.name}。`, 'event', me, c.id);
@@ -204,7 +211,7 @@ export function applyEffects(s: GameState, effs: Eff[], ctx: Ctx = {}): void {
         if (!infRes(s, me) && sumStat(s, 'gold') < e.price) { addLog(s, '金钱不足，赎城之议作罢。', 'bad', me); break; }
         applyEffects(s, [{ k: 'gold', v: -e.price }], ctx);
         const old = c.owner;
-        s.cities.filter((x) => x.owner === old && x.id !== c.id).sort((a, b) => cityDistance(a.id, c.id) - cityDistance(b.id, c.id)).slice(0, 1).forEach((x) => { x.gold += e.price; });
+        if (!infRes(s, me)) s.factions[old]!.treasury += e.price; // 赎城的价款进卖方的国库
         handleOwnerChange(s, c.id, me);
         addLog(s, `以 ${e.price} 金赎得${cityDef(c.id).name}，${FACTIONS[old]!.name}守军撤出。`, 'event', me, c.id);
         break;
@@ -469,7 +476,7 @@ export function generateDispatch(s: GameState): void {
   // 2 断粮：截击向其城池运粮的敌军
   if (ready('supply') && activeDispatch(s).length < 3) {
     for (const a of s.armies) {
-      if (a.faction === me || a.kind !== 'move' || a.cargo.food < 1200 || !hostile(a.faction) || hasDx(s, 'supply', a.id)) continue;
+      if (a.faction === me || (a.kind !== 'move' && a.kind !== 'transport') || a.cargo.food < 1200 || !hostile(a.faction) || hasDx(s, 'supply', a.id)) continue;
       const dest = a.path[a.path.length - 1]!;
       newDx(s, 'supply', 50, { army: a.id, city: dest, food: a.cargo.food }, `断粮：截击${FACTIONS[a.faction]!.name}运粮队`, `${FACTIONS[a.faction]!.name}的一支运粮队（载粮 ${a.cargo.food}）正赶往${names(dest)}。在它抵达前将其击溃，可挫其兵锋。`);
       break;
@@ -490,7 +497,7 @@ export function generateDispatch(s: GameState): void {
   if (ready('convoy') && activeDispatch(s).length < 3) {
     const rich = [...mine].sort((a, b) => b.food - a.food)[0];
     const poor = mine.filter((c) => c.food < 2500 && generalsInCity(s, c.id, me).reduce((t, g) => t + g.troops, 0) >= 600 && !hasDx(s, 'convoy', c.id))[0];
-    if (rich && poor && rich.id !== poor.id && rich.food >= 6000) newDx(s, 'convoy', 60, { city: poor.id }, `运粮：接济${names(poor.id)}`, `${names(poor.id)}存粮只剩 ${Math.round(poor.food)}，驻军将断炊。请从他城向其运入至少 2000 石粮草（出征/调动页可附带物资）。`);
+    if (rich && poor && rich.id !== poor.id && rich.food >= 6000) newDx(s, 'convoy', 60, { city: poor.id }, `运粮：接济${names(poor.id)}`, `${names(poor.id)}存粮只剩 ${Math.round(poor.food)}，驻军将断炊。请从他城向其运入至少 2000 石粮草（城池界面“运输”，无需派武将）。`);
   }
   // 5 招揽
   if (ready('recruit') && activeDispatch(s).length < 3) {
@@ -539,7 +546,7 @@ function tickDispatch(s: GameState, q: QuestState): void {
   const me = s.player;
   const city = q.params.city ?? -1;
   const views = dispatchView(s, q);
-  const reward = (gold: number, exp = 0) => { const c = homeCity(s); if (c) c.gold += gold; if (exp) for (const g of s.generals) if (g.status === 'active' && g.faction === me && g.armyId < 0) g.exp += exp; };
+  const reward = (gold: number, exp = 0) => { s.factions[me]!.treasury += gold; if (exp) for (const g of s.generals) if (g.status === 'active' && g.faction === me && g.armyId < 0) g.exp += exp; };
   const penalize = (cl: number) => { for (const c of playerCities(s)) c.loyalty = Math.max(5, c.loyalty - cl); };
   const done = (txt: string, gold: number, exp = 0) => { q.result = txt; q.status = 'done'; q.endAbs = s.absDay; reward(gold, exp); addLog(s, `【任务完成】${q.title}：${txt}（赏金 ${gold}）`, 'good', me); };
   const fail = (txt: string, cl = 3) => { q.result = txt; q.status = 'failed'; q.endAbs = s.absDay; penalize(cl); addLog(s, `【任务失败】${q.title}：${txt}`, 'bad', me); };

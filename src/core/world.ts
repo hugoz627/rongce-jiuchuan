@@ -11,10 +11,24 @@ import { SCENARIOS } from '../data/scenarios';
 import { CAST } from '../data/lore';
 import { UNITS } from '../data/units';
 
-export const DIFFICULTY_INFO: Record<Difficulty, { name: string; aiIncome: number; aiThink: number; aiTroops: number; playerGold: number; desc: string }> = {
-  easy: { name: '平定', aiIncome: 0.85, aiThink: 0.6, aiTroops: 0.85, playerGold: 1.4, desc: '敌方经营迟缓，开局资源更丰。' },
-  normal: { name: '逐鹿', aiIncome: 1, aiThink: 0.85, aiTroops: 1, playerGold: 1, desc: '各方公平竞争。' },
-  hard: { name: '天劫', aiIncome: 1.25, aiThink: 1, aiTroops: 1.2, playerGold: 0.85, desc: '敌方收入更高、决策更勤，且更会择弱而攻。' },
+export const DIFFICULTY_INFO: Record<Difficulty, {
+  name: string; aiIncome: number; aiThink: number; aiTroops: number; aiEarlyMonths: number; aiWallStart: number; aiWallSlope: number; aiRampStart: number; playerGold: number; desc: string; bonus: string[];
+}> = {
+  easy: {
+    name: '平定', aiIncome: 0.85, aiThink: 0.6, aiTroops: 0.85, aiEarlyMonths: 30, aiWallStart: 0.45, aiWallSlope: 0.009, aiRampStart: 0.7, playerGold: 1.4,
+    desc: '敌方经营迟缓：少量操作也能稳步领先。',
+    bonus: ['敌方收入 ×0.85、开局兵力 ×0.85', '敌方每月约 70% 的城池会行动（出兵、调兵的思考概率 60%）', '敌方城防与编成兵力放开得最慢（约 2.5 年才不设限）', '你的开局国库 ×1.4'],
+  },
+  normal: {
+    name: '逐鹿', aiIncome: 1, aiThink: 0.85, aiTroops: 1, aiEarlyMonths: 18, aiWallStart: 0.5, aiWallSlope: 0.0125, aiRampStart: 0.85, playerGold: 1,
+    desc: '各方公平竞争：用好太守委任，就能与同规模的敌方持平。',
+    bonus: ['敌方没有收入与兵力加成', '敌方每月约 95% 的城池会行动，与你把全部城交给太守“均衡”委任的效率相当', '开局头 1.5 年内，敌方的城防与编成兵力逐步放开，不会一上来就筑满、配满'],
+  },
+  hard: {
+    name: '天劫', aiIncome: 1.25, aiThink: 1, aiTroops: 1.2, aiEarlyMonths: 12, aiWallStart: 0.55, aiWallSlope: 0.0145, aiRampStart: 0.9, playerGold: 0.85,
+    desc: '敌方更富更勤，且更会择弱而攻：即使善用委任也有压力。',
+    bonus: ['敌方收入 ×1.25、开局兵力 ×1.2', '敌方每月全部城池都会行动、更会择弱而攻（对玩家城池加分）', '敌方城防与编成兵力放开得最快（约 1 年）', '你的开局国库 ×0.85'],
+  },
 };
 
 export const cityCap = (size: 'S' | 'M' | 'L') => (size === 'L' ? 1000 : size === 'M' ? 650 : 400);
@@ -37,6 +51,9 @@ export function addLog(s: GameState, text: string, kind: LogKind = 'info', facti
   s.log.push({ y: s.year, m: s.month, text, kind, faction, city });
   if (s.log.length > 400) s.log.splice(0, s.log.length - 400);
 }
+/** 国库（全国通用的金钱） */
+export const treasuryOf = (s: GameState, f: number): number => (f >= 0 ? s.factions[f]!.treasury : 0);
+
 export function ownerCities(s: GameState, f: number): CityState[] {
   return s.cities.filter((c) => c.owner === f);
 }
@@ -114,17 +131,23 @@ export function createGame(scenarioId: number, player: number, difficulty: Diffi
   const rng = new Rng((seed ?? sc.seed) ^ 0x51ed);
   const letter = (c: string) => c.charCodeAt(0) - 65;
   const owners = sc.owners.split('').map(letter);
+  const startGold: number[] = []; // 各城开局的“库银”，随即并入所属势力的国库（随机数的取用顺序与旧版一致）
   const cities: CityState[] = CITIES.map((cd) => {
     const b = SIZE_BASE[cd.size];
     const v = () => rng.range(0.85, 1.15);
-    return {
+    const c = {
       id: cd.id, owner: owners[cd.id]!, farm: Math.round(b.farm * v()), commerce: Math.round(b.commerce * v()), wall: Math.round(b.wall * v()),
-      loyalty: rng.int(60, 80), pop: Math.round(b.pop * v()), gold: Math.round(b.gold * v()), food: Math.round(b.food * v()),
-      reserve: Math.round(b.reserve * v()), fac: { ...b.fac }, governor: -1, building: null, lastAttackedDay: -999,
+      loyalty: rng.int(60, 80), pop: Math.round(b.pop * v()), food: 0, reserve: 0, fac: { ...b.fac }, governor: -1, building: null, lastAttackedDay: -999,
+      remit: [], hist: [], mode: 'self' as const,
     };
+    startGold[cd.id] = Math.round(b.gold * v());
+    c.food = Math.round(b.food * v());
+    c.reserve = Math.round(b.reserve * v());
+    return c;
   });
   const factions: FactionState[] = FACTIONS.map((f) => ({
     id: f.id, alive: sc.factions.includes(f.id), ruler: f.ruler, isPlayer: f.id === player, truce: {}, stash: [], hostility: {}, grudge: 0,
+    treasury: 0, floor: 0, lossMonth: -1, lossBase: 0, lossSum: 0,
   }));
   const generals: GeneralState[] = GENERALS.map((d) => ({
     id: d.id, name: d.name, faction: -1, loc: d.home, armyId: -1, status: 'hidden', captor: -1, lv: d.lv, exp: 0, wu: d.wu, zhi: d.zhi,
@@ -144,7 +167,7 @@ export function createGame(scenarioId: number, player: number, difficulty: Diffi
     const r = generals[FACTIONS[f]!.ruler]!;
     r.faction = f; r.loc = cap.id; r.status = 'active'; r.loyalty = 100;
     cap.governor = r.id;
-    cap.gold = Math.round(cap.gold * 1.3);
+    startGold[cap.id] = Math.round(startGold[cap.id]! * 1.3);
   }
   // 其余武将：出身城池所属势力 70% 仕官，其余在野
   const count: Record<number, number> = {};
@@ -202,9 +225,13 @@ export function createGame(scenarioId: number, player: number, difficulty: Diffi
       g.unit = options.some((u) => u.id === pref) ? pref : options[0]!.id;
       g.formation = g.lv >= 4 && rng.chance(0.5) ? 2 : rng.chance(0.4) ? 1 : 0;
     }
-    if (c.owner === player) {
-      c.gold = Math.round(c.gold * DIFFICULTY_INFO[difficulty].playerGold);
-    }
+  }
+  // 近月记录从开局这一刻起算，选中他国城池时即可对照
+  for (const c of cities) c.hist.push([c.reserve + generalsInCity(state, c.id, c.owner).reduce((a, g) => a + g.troops, 0), Math.round(c.wall)]);
+  // 各城库银并入国库（玩家一方按难度折算开局资金）
+  for (const c of cities) {
+    if (c.owner < 0) continue;
+    state.factions[c.owner]!.treasury += c.owner === player ? Math.round(startGold[c.id]! * DIFFICULTY_INFO[difficulty].playerGold) : startGold[c.id]!;
   }
   // 宝物：君主各持一件，余者散落于城池
   const order = ITEMS.map((i) => i.id).sort((a, b) => ITEMS[b]!.rarity - ITEMS[a]!.rarity);

@@ -178,8 +178,9 @@ describe('结局逐一可达', () => {
       if (e.code === 3) { for (const c of s.cities) if (c.owner === f) { c.loyalty = 20; c.food = 0; } s.absDay = run.deadlineAbs; }
       else {
         let n = 0; for (const c of s.cities) if (n++ < 34) c.owner = f; // 夹具：把终章要求的局面直接摆出来
-        for (const c of s.cities) if (c.owner === f) { c.loyalty = 96; c.food += 4000; c.gold += 3000; c.farm = 900; c.commerce = 900; }
+        for (const c of s.cities) if (c.owner === f) { c.loyalty = 96; c.food += 4000; c.farm = 900; c.commerce = 900; }
         for (const o of s.factions) if (o.id !== f && o.alive) { s.factions[f]!.truce[o.id] = 1e9; o.truce[f] = 1e9; }
+        s.factions[f]!.treasury += 3000 * s.cities.filter((c) => c.owner === f).length;
         tickQuests(s);
         if (q.keep || q.minDays) expect(run.status, '须经得起时间').toBe('active');
         s.absDay = q.keep ? run.deadlineAbs : run.startAbs + (q.minDays ?? 0) + 1;

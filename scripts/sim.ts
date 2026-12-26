@@ -13,11 +13,15 @@ export interface SimStats {
 export function checkInvariants(s: GameState): string[] {
   const out: string[] = [];
   for (const c of s.cities) {
-    for (const k of ['farm', 'commerce', 'wall', 'loyalty', 'pop', 'gold', 'food', 'reserve'] as const) {
+    for (const k of ['farm', 'commerce', 'wall', 'loyalty', 'pop', 'food', 'reserve'] as const) {
       const v = c[k];
       if (!Number.isFinite(v)) out.push(`NaN ${k} @${c.id}`);
       else if (v < 0) out.push(`负数 ${k}=${v} @${c.id}`);
     }
+  }
+  for (const f of s.factions) {
+    if (!Number.isFinite(f.treasury)) out.push(`NaN 国库 @${f.id}`);
+    else if (f.treasury < 0) out.push(`国库为负 ${f.treasury} @${f.id}`);
   }
   for (const g of s.generals) {
     for (const k of ['troops', 'wu', 'zhi', 'lv', 'loyalty', 'exp'] as const) {

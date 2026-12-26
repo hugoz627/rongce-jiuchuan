@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mkGame, playerCity } from './helpers';
+import { asOldFormat, mkGame, playerCity, setTreasury, treasury } from './helpers';
 import { defaultSandbox, sandboxCopy, SANDBOX_LABELS, infRes } from '../src/core/sandbox';
 import { cmdAssign, cmdBuild, cmdDevelop, cmdLearn, cmdRecruit, cmdReward, processMonth, COST } from '../src/core/economy';
 import { armySpeed, dispatchArmy } from '../src/core/campaign';
@@ -12,7 +12,7 @@ import { FACTIONS } from '../src/data/factions';
 import { NEIGHBORS } from '../src/data/map';
 import { SKILLS } from '../src/data/skills';
 import { SAVE_VERSION } from '../src/core/types';
-import { KV, autoSave, deserialize, readSlot, serialize, slotMeta, writeSlot } from '../src/core/save';
+import { KV, autoSave, checksum, deserialize, readSlot, serialize, slotMeta, writeSlot } from '../src/core/save';
 import { evalCond, startQuest } from '../src/core/quests';
 import { buildDirectBattle, createStoryGame, listChapters } from '../src/core/direct';
 import { STORY_OF, SCENES, questDef } from '../src/data/quests';
@@ -38,7 +38,7 @@ describe('体验模式：开关与默认', () => {
   it('正式游戏（无 sandbox）一切照旧：金钱不足照样失败', () => {
     const s = mkGame();
     const c = playerCity(s);
-    c.gold = 0;
+    setTreasury(s, 0);
     const g = generalsInCity(s, c.id, s.player)[0]!;
     expect(cmdDevelop(s, c.id, g.id, 'farm').ok).toBe(false);
     expect(infRes(s, s.player)).toBe(false);
@@ -59,14 +59,15 @@ describe('体验模式：玩家一侧的便利', () => {
   it('资源无限：金钱为 0 也能开发、征兵、赏赐，数值不变、不为负也不是 NaN', () => {
     const s = sbx();
     const c = playerCity(s);
-    c.gold = 0; c.food = 0; c.reserve = 0;
+    setTreasury(s, 0); c.food = 0; c.reserve = 0;
     const gens = generalsInCity(s, c.id, s.player);
     expect(cmdDevelop(s, c.id, gens[0]!.id, 'commerce').ok).toBe(true);
     expect(cmdRecruit(s, c.id, gens[1] ? gens[1].id : gens[0]!.id).ok).toBe(true);
-    expect(c.gold).toBe(0);
+    expect(treasury(s)).toBe(0);
     expect(c.food).toBe(0);
     expect(cmdReward(s, c.id, gens[0]!.id, { gold: COST.reward }).ok || gens[0]!.loyalty >= 100).toBe(true);
-    for (const k of ['gold', 'food', 'reserve', 'pop'] as const) expect(Number.isFinite(c[k]) && c[k] >= 0).toBe(true);
+    for (const k of ['food', 'reserve', 'pop'] as const) expect(Number.isFinite(c[k]) && c[k] >= 0).toBe(true);
+    expect(Number.isFinite(treasury(s)) && treasury(s) >= 0).toBe(true);
   });
   it('预备兵无限：编成可超出城中预备兵', () => {
     const s = sbx();
@@ -81,7 +82,7 @@ describe('体验模式：玩家一侧的便利', () => {
   it('只对玩家生效：敌方城池仍需要钱', () => {
     const s = sbx();
     const foe = cityOfF(s, 1);
-    foe.gold = 0;
+    setTreasury(s, 0, 1);
     const g = generalsInCity(s, foe.id, 1)[0]!;
     expect(cmdDevelop(s, foe.id, g.id, 'farm').ok).toBe(false);
   });
@@ -89,7 +90,7 @@ describe('体验模式：玩家一侧的便利', () => {
     const s = sbx();
     const c = playerCity(s);
     s.month = 3;
-    c.gold = 0; c.food = 0; c.commerce = 0; c.pop = 0;
+    setTreasury(s, 0); c.food = 0; c.commerce = 0; c.pop = 0;
     const before = c.reserve + generalsInCity(s, c.id, s.player).reduce((a, g) => a + g.troops, 0);
     processMonth(s);
     expect(c.food).toBe(0);
@@ -124,7 +125,7 @@ describe('体验模式：玩家一侧的便利', () => {
   it('设施立即建成、免费；学技能不受等级与费用限制', () => {
     const s = sbx();
     const c = playerCity(s);
-    c.gold = 0;
+    setTreasury(s, 0);
     c.fac.stable = 0;
     expect(cmdBuild(s, c.id, 'stable').ok).toBe(true);
     expect(c.fac.stable).toBe(1);
@@ -136,7 +137,7 @@ describe('体验模式：玩家一侧的便利', () => {
     expect(g.skills).toContain(hard.id);
     const s2 = sbx(mkGame(0, 0, 3), { instant: false, infRes: false });
     const c2 = playerCity(s2);
-    c2.gold = 0;
+    setTreasury(s2, 0);
     expect(cmdBuild(s2, c2.id, 'forge').ok).toBe(false);
   });
   it('行军加速：我方 4 倍，敌方不变', () => {
@@ -214,7 +215,7 @@ describe('体验模式：玩家一侧的便利', () => {
 describe('体验模式：任务仍可判定', () => {
   it('依赖金钱/粮草/兵力总量的目标在无限资源下视为达成', () => {
     const s = sbx();
-    for (const c of ownerCities(s, s.player)) { c.gold = 0; c.food = 0; c.reserve = 0; }
+    setTreasury(s, 0); for (const c of ownerCities(s, s.player)) { c.food = 0; c.reserve = 0; }
     const q = startQuest(s, 'xs1', {});
     expect(q).not.toBeNull();
     for (const t of ['gold', 'food', 'troops'] as const) {
@@ -223,7 +224,7 @@ describe('体验模式：任务仍可判定', () => {
       expect(v.text).toContain('∞');
     }
     const s2 = mkGame(0, 0, 3);
-    for (const c of ownerCities(s2, s2.player)) c.gold = 0;
+    setTreasury(s2, 0);
     const q2 = startQuest(s2, 'xs1', {});
     expect(evalCond(s2, q2!, { t: 'gold', v: 999999 }).ok).toBe(false);
   });
@@ -261,7 +262,10 @@ describe('体验模式：与正式存档隔离', () => {
     expect(r.ok).toBe(true);
     if (r.ok) { expect(r.state.sandbox!.noLoss).toBe(true); expect(r.state.sandbox!.on).toBe(true); }
     const old = JSON.parse(serialize(mkGame()));
+    asOldFormat(old);
     old.version = 2;
+    old.state.version = 2;
+    old.checksum = checksum(old.state);
     const r2 = deserialize(JSON.stringify(old));
     expect(r2.ok).toBe(true);
     if (r2.ok) { expect(r2.state.sandbox).toBeUndefined(); expect(r2.state.version).toBe(SAVE_VERSION); }

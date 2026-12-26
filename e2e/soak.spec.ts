@@ -24,7 +24,7 @@ test('连续推进 3 年：事件、AI 战争、对话框切换均无报错', as
     if (acted) handled++;
     await page.waitForTimeout(acted ? 50 : 250);
   }
-  const state = await page.evaluate(() => { const s = (window as any).__rongce.app.state; return { y: s.year, battles: s.stats.battles, log: s.log.length, ending: s.ending?.kind ?? null, bad: s.cities.some((c: any) => !Number.isFinite(c.gold) || c.gold < 0 || c.food < 0 || c.reserve < 0) }; });
+  const state = await page.evaluate(() => { const s = (window as any).__rongce.app.state; return { y: s.year, battles: s.stats.battles, log: s.log.length, ending: s.ending?.kind ?? null, bad: s.factions.some((f: any) => !Number.isFinite(f.treasury) || f.treasury < 0) || s.cities.some((c: any) => c.food < 0 || c.reserve < 0) }; });
   expect(state.y - startYear).toBeGreaterThanOrEqual(3);
   expect(state.bad).toBe(false);
   // 逐个打开主要对话框

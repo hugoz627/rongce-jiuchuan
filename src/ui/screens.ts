@@ -103,7 +103,8 @@ export function buildNewGame(app: App): HTMLElement {
     for (const c of CITIES) { pg.fillStyle = FACTIONS[owners[c.id]!]!.color; pg.beginPath(); pg.arc(c.x * k, c.y * k * (190 / (WORLD_H * k)), c.id === 0 ? 4 : 4.5, 0, 7); pg.fill(); pg.strokeStyle = owners[c.id] === fac ? '#fff' : '#000'; pg.lineWidth = owners[c.id] === fac ? 2 : 1; pg.stroke(); }
     const rightScroll = h('div', { class: 'col', style: { overflowY: 'auto', minHeight: '0', flex: '1' } }, prev,
       h('div', { class: 'card col' }, h('b', {}, '难度'), ...(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => h('label', { class: 'row', style: { cursor: 'pointer' } },
-        h('input', { type: 'radio', name: 'diff', value: d, checked: d === diff, onchange: () => { diff = d; } }), h('b', { style: { whiteSpace: 'nowrap', flex: 'none' } }, DIFFICULTY_INFO[d]!.name), h('span', { class: 'dim', style: { fontSize: '12px' } }, DIFFICULTY_INFO[d]!.desc)))),
+        h('input', { type: 'radio', name: 'diff', value: d, checked: d === diff, onchange: () => { diff = d; render(); } }), h('b', { style: { whiteSpace: 'nowrap', flex: 'none' } }, DIFFICULTY_INFO[d]!.name), h('span', { class: 'dim', style: { fontSize: '12px' } }, DIFFICULTY_INFO[d]!.desc))),
+        h('div', { class: 'dim', id: 'diff-bonus', style: { fontSize: '12px', lineHeight: '1.6' } }, h('div', {}, `「${DIFFICULTY_INFO[diff].name}」下敌方实际的加成与限制：`), ...DIFFICULTY_INFO[diff].bonus.map((x) => h('div', {}, '· ' + x)))),
       h('div', { class: 'card' }, h('div', { class: 'dim' }, '已选择'), h('div', {}, h('span', { class: 'fdot', style: { background: FACTIONS[fac]!.color } }), h('b', {}, FACTIONS[fac]!.name), `（${sc.name}）`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `“${FACTIONS[fac]!.motto}”`)),
       picker.el);
     const right = h('div', { class: 'col', style: { width: '320px', minHeight: '0' } }, rightScroll,
@@ -180,6 +181,8 @@ export function openSettings(app: App): void {
     ...[['low', '低（特效精简）'], ['medium', '中'], ['high', '高（完整特效）']].map(([v, l]) => h('option', { value: v, selected: st.quality === v }, l)));
   const fps = h('input', { type: 'checkbox', id: 'set-fps', checked: st.showFps, onchange: (e: Event) => { st.showFps = (e.target as HTMLInputElement).checked; saveSettings(st); } });
   const as = h('input', { type: 'checkbox', id: 'set-autosave', checked: st.autoSave, onchange: (e: Event) => { st.autoSave = (e.target as HTMLInputElement).checked; saveSettings(st); } });
+  const ir = h('input', { type: 'checkbox', id: 'set-idle', checked: st.idleRemind, onchange: (e: Event) => { st.idleRemind = (e.target as HTMLInputElement).checked; saveSettings(st); } });
+  const ip = h('input', { type: 'checkbox', id: 'set-idlepause', checked: st.idleAutoPause, onchange: (e: Event) => { st.idleAutoPause = (e.target as HTMLInputElement).checked; saveSettings(st); } });
   const m = modal(app.root, '游戏设置', h('div', { class: 'col' },
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '音乐音量'), mus),
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '音效音量'), sfx),
@@ -187,6 +190,8 @@ export function openSettings(app: App): void {
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '画质'), q),
     h('div', { class: 'row' }, h('span', { style: { width: '130px' } }, '显示帧率与单位数'), fps),
     h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '每季度自动存档'), as),
+    h('div', { class: 'row' }, h('span', { style: { width: '160px' } }, '月末提醒空闲武将'), ir, h('span', { class: 'dim', style: { fontSize: '12px' } }, '亲自管理的城里还有人没行动时提示')),
+    h('div', { class: 'row' }, h('span', { style: { width: '160px' } }, '提醒时自动暂停'), ip),
     app.state ? h('div', { class: 'row' }, h('span', { style: { width: '120px' } }, '体验模式'), h('button', { id: 'btn-set-sbx', onclick: () => { m.close(); app.openSandbox(); } }, app.state.sandbox?.on ? '调整开关…' : '开启…')) : null,
     h('hr', { style: { width: '100%', borderColor: '#333' } }),
     h('div', { class: 'dim' }, '快捷键：' + SHORTCUTS.slice(0, 6).map(([k, v]) => `${k} ${v.split('（')[0]}`).join('；') + '……（完整列表见“帮助”）')), { width: 520, id: 'settings', buttons: h('button', { class: 'primary', onclick: () => m.close() }, '完成') });

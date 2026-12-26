@@ -29,7 +29,7 @@ export function serialize(state: GameState, label = ''): string {
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 
-export function validateState(st: any): string | null {
+export function validateState(st: any, version: number = SAVE_VERSION): string | null {
   if (!st || typeof st !== 'object') return '存档内容为空';
   if (!Array.isArray(st.cities) || st.cities.length !== CITIES.length) return '城池数据缺失或数量不符';
   if (!Array.isArray(st.generals) || st.generals.length !== GENERALS.length) return '武将数据缺失或数量不符';
@@ -40,9 +40,10 @@ export function validateState(st: any): string | null {
   if (!isNum(st.year) || !isNum(st.month) || !isNum(st.day) || !isNum(st.rngState) || !isNum(st.player)) return '时间或随机数数据损坏';
   if (st.player < 0 || st.player >= FACTIONS.length) return '玩家势力无效';
   for (const c of st.cities) {
-    for (const k of ['farm', 'commerce', 'wall', 'loyalty', 'pop', 'gold', 'food', 'reserve']) if (!isNum(c?.[k])) return `城池数据异常（${c?.id}）`;
+    for (const k of version < 4 ? ['farm', 'commerce', 'wall', 'loyalty', 'pop', 'gold', 'food', 'reserve'] : ['farm', 'commerce', 'wall', 'loyalty', 'pop', 'food', 'reserve']) if (!isNum(c?.[k])) return `城池数据异常（${c?.id}）`;
     if (!isNum(c.owner) || c.owner >= FACTIONS.length) return '城池归属异常';
   }
+  if (version >= 4) for (const f of st.factions) if (!isNum(f?.treasury)) return `国库数据异常（${f?.id}）`;
   for (const g of st.generals) {
     for (const k of ['lv', 'wu', 'zhi', 'troops', 'loyalty', 'unit']) if (!isNum(g?.[k])) return `武将数据异常（${g?.name}）`;
     if (!Array.isArray(g.items) || !Array.isArray(g.skills)) return `武将装备数据异常（${g?.name}）`;
@@ -61,7 +62,7 @@ export function deserialize(text: string): LoadResult {
   if (!isNum(env.version)) return { ok: false, error: '存档缺少版本号。' };
   if (env.version > SAVE_VERSION) return { ok: false, error: `存档版本（v${env.version}）高于当前游戏版本（v${SAVE_VERSION}），请升级游戏后再读取。` };
   if (env.version < 1) return { ok: false, error: '存档版本过旧，无法读取。' };
-  const bad = validateState(env.state);
+  const bad = validateState(env.state, env.version);
   if (bad) return { ok: false, error: `存档已损坏：${bad}` };
   if (checksum(env.state) !== env.checksum) return { ok: false, error: '存档校验失败，文件可能被修改或损坏。' };
   const state = migrate(env.state as GameState, env.version);
@@ -79,6 +80,16 @@ function migrate(state: GameState, from: number): GameState {
     st.story = st.story && typeof st.story === 'object' ? st.story : {};
     for (const g of st.generals) if (typeof g.ambitionDone !== 'boolean') g.ambitionDone = false;
     for (const a of st.armies) if (typeof a.noBattleUntil !== 'number') a.noBattleUntil = 0;
+  }
+  if (from < 4) {
+    // v3 → v4：各城金钱合并进所属势力的国库（总额不变）；新增份额记录、近月兵力记录与委任方式
+    for (const f of st.factions) { f.treasury = 0; f.floor = 0; f.lossMonth = -1; f.lossBase = 0; f.lossSum = 0; }
+    for (const c of st.cities) {
+      if (c.owner >= 0 && st.factions[c.owner]) st.factions[c.owner].treasury += Math.max(0, Math.round(c.gold));
+      delete c.gold;
+      c.remit = []; c.hist = []; c.mode = 'self';
+    }
+    for (const a of st.armies) if (a.cargo && a.cargo.gold) { const f = st.factions[a.faction]; if (f) f.treasury += Math.round(a.cargo.gold); a.cargo.gold = 0; } // 在途的押运金钱一并并入国库
   }
   // 名单在返工中整体换过：旧档一律以现行名册为准，避免旧名与新设定对不上
   for (const g of st.generals) g.name = GENERALS[g.id]!.name;

@@ -9,6 +9,16 @@ export interface Facilities {
   academy: number; // 书院 0-3
 }
 
+/** 太守委任方式：亲自管理 / 均衡 / 重农商 / 重军备 / 重城防 */
+export type CityMode = 'self' | 'balanced' | 'econ' | 'military' | 'wall';
+export const CITY_MODES: Array<[CityMode, string, string]> = [
+  ['self', '亲自管理', '全部由你下令；本月还有空闲武将时会提醒。'],
+  ['balanced', '均衡', '空闲武将按与敌方相同的决策逻辑，农、商、兵、防兼顾。'],
+  ['econ', '重农商', '优先开发农业与商业、建书院；前线仍会保留基本城防。'],
+  ['military', '重军备', '优先征兵、编成、练兵与修兵营马厩工坊。'],
+  ['wall', '重城防', '优先修筑城防并补足守军，适合前线与要塞。'],
+];
+
 export interface CityState {
   id: number;
   owner: number;
@@ -17,13 +27,15 @@ export interface CityState {
   wall: number;
   loyalty: number; // 民忠
   pop: number;
-  gold: number;
   food: number;
   reserve: number; // 预备兵（未编入武将）
   fac: Facilities;
   governor: number; // 太守，-1 无
   building: { kind: keyof Facilities; months: number } | null;
   lastAttackedDay: number;
+  remit: number[]; // 近 12 个月上缴国库的收入（最新在后；围城当月记 0）
+  hist: Array<[number, number]>; // 近 6 个月月末的 [城中兵力, 城防]，供对照对方增长
+  mode: CityMode; // 委任方式（只对玩家的城有意义）
 }
 
 export interface GeneralState {
@@ -66,6 +78,11 @@ export interface FactionState {
   hostility: Record<number, number>;
   lastRulerDeath?: number;
   grudge: number;
+  treasury: number; // 国库：全国通用的金钱
+  floor: number; // 保底金额：委任的城不会把国库花到这个数以下
+  lossMonth: number; // 城破损失的当月记录（月内合计上限用）
+  lossBase: number;
+  lossSum: number;
 }
 
 export type ArmyKind = 'attack' | 'move' | 'transport';
@@ -178,4 +195,4 @@ export interface GameState {
 }
 
 export const DAYS_PER_MONTH = 30;
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;

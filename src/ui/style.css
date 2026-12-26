@@ -147,3 +147,7 @@ canvas.portrait.scene-img.dim { filter: brightness(0.56) saturate(0.7); }
 
 /* 体验模式 */
 .sbx-badge { color: #9fd6ff; border-color: #9fd6ff; background: rgba(60, 110, 150, 0.35); font-weight: 600; letter-spacing: 2px; }
+.tabs button.hl { border-color: #f0d68a; color: #f0d68a; font-weight: 700; }
+.idle-btn.warn { border-color: #f0c850; color: #f0c850; }
+.mini-spark { font-family: monospace; letter-spacing: 1px; }
+.idle-banner { position: absolute; right: 345px; bottom: 16px; max-width: 430px; z-index: 30; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: rgba(40, 30, 10, 0.96); border: 1px solid #f0c850; border-radius: 6px; padding: 8px 12px; color: #ffe9a8; }

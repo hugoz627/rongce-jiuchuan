@@ -10,6 +10,8 @@ import { BattleSetup } from '../core/battle';
 import { SandboxOpts } from '../core/types';
 import { sandboxCopy, sandboxOf } from '../core/sandbox';
 import { resTxt, troopTxt } from './sbx';
+import { idleGenerals } from '../core/economy';
+import { trendBlock } from './trend';
 import { openDirect, openSandboxPanel } from './direct';
 import { bar, clear, fmt, h, modal, toast as toastFn } from './dom';
 import { MapView } from './mapview';
@@ -32,6 +34,7 @@ import { isHostile } from '../core/world';
 import { absMonth } from '../core/world';
 
 const DAY_MS = 450;
+const CITY_MODE_SHORT: Record<string, string> = { self: '', balanced: '【委任·均衡】', econ: '【委任·农商】', military: '【委任·军备】', wall: '【委任·城防】' };
 
 export class App implements AppApi {
   root: HTMLElement;
@@ -60,6 +63,7 @@ export class App implements AppApi {
   choicePrevSpeed = 0;
   logSeen = 0;
   sceneBusy = false;
+  remindedMonth = -1;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -240,7 +244,7 @@ export class App implements AppApi {
     const s = this.state;
     if (!s || !this.gameEl) return;
     const my = ownerCities(s, s.player);
-    const gold = my.reduce((a, c) => a + c.gold, 0);
+    const idle = idleGenerals(s).length;
     const food = my.reduce((a, c) => a + c.food, 0);
     const sb = sandboxOf(s);
     const unitTroops = s.generals.filter((g) => g.status === 'active' && g.faction === s.player).reduce((a, g) => a + g.troops, 0);
@@ -249,12 +253,42 @@ export class App implements AppApi {
     this.dateEl.textContent = `星历 ${s.year} 年 ${s.month} 月 ${s.day} 日`;
     this.resEl.innerHTML = '';
     this.resEl.append(
-      h('span', {}, h('span', { class: 'fdot', style: { background: f.color } }), f.name), h('span', {}, '城 ', h('b', {}, String(my.length))), h('span', {}, '金 ', h('b', {}, resTxt(s, s.player, gold))),
+      h('span', {}, h('span', { class: 'fdot', style: { background: f.color } }), f.name), h('span', {}, '城 ', h('b', {}, String(my.length))), h('span', { title: '国库：全国通用的金钱，任何城池的开发、征兵、修城、赏赐都从这里支出' }, '国库 ', h('b', { id: 'treasury-val' }, resTxt(s, s.player, s.factions[s.player]!.treasury))),
       h('span', {}, '粮 ', h('b', {}, resTxt(s, s.player, food))), h('span', {}, '兵 ', h('b', {}, troopTxt(s, s.player, unitTroops, reserve))),
+      h('button', { class: 'small idle-btn' + (idle ? ' warn' : ''), id: 'btn-idle', title: '亲自管理的城池里本月尚未行动的武将，点击跳转（委任的城池会在月末自动处理）', onclick: () => this.jumpIdle() }, `闲将 ${idle}`),
       ...(sb ? [h('button', { class: 'small sbx-badge', id: 'sbx-badge', title: '体验模式：点击调整开关、直接开战或进剧情', onclick: () => this.openSandbox() }, sb.temp ? '体验·临时' : '体验')] : []));
     this.announceLog();
     this.renderLog();
     this.renderSide();
+  }
+
+  /** 跳到下一座有空闲武将的亲自管理城池，并打开其内政页 */
+  jumpIdle(): void {
+    const s = this.state;
+    const ids = [...new Set(idleGenerals(s).map((g) => g.loc))].sort((a, b) => a - b);
+    if (!ids.length) { this.toast('亲自管理的城池里没有空闲武将。'); return; }
+    const cur = this.mapView.selectedCity;
+    const next = ids.find((id) => id > cur) ?? ids[0]!;
+    this.mapView.selectedCity = next; this.mapView.selectedArmy = -1; this.mapView.centerOn(next);
+    this.sideKey = '';
+    this.refresh();
+    this.openCity(next, '内政');
+  }
+
+  /** 月末最后一天：亲自管理的城里还有空闲武将时，给出可关闭的提醒（设置里可选自动暂停） */
+  private remindIdle(): void {
+    const s = this.state;
+    this.root.querySelector('#idle-banner')?.remove();
+    if (!this.settings.idleRemind || s.ending || s.day !== 30 || this.remindedMonth === absMonth(s)) return;
+    const n = idleGenerals(s).length;
+    if (!n) return;
+    this.remindedMonth = absMonth(s);
+    if (this.settings.idleAutoPause) this.setSpeed(0);
+    const el = h('div', { id: 'idle-banner', class: 'idle-banner' }, h('span', {}, `月末将至：亲自管理的城里还有 ${n} 名武将空闲，不处理就浪费这个月了。`),
+      h('button', { class: 'small primary', id: 'btn-idle-go', onclick: () => { el.remove(); this.jumpIdle(); } }, '去处理'),
+      h('button', { class: 'small', id: 'btn-idle-off', title: '以后不再提醒（可在设置里重新打开）', onclick: () => { this.settings.idleRemind = false; saveSettings(this.settings); el.remove(); } }, '不再提醒'),
+      h('button', { class: 'small', onclick: () => el.remove() }, '知道了'));
+    this.gameEl?.appendChild(el);
   }
 
   renderLog(): void {
@@ -279,10 +313,10 @@ export class App implements AppApi {
         const f = FACTIONS[a.faction]!;
         side.appendChild(h('div', { class: 'card col' },
           h('h3', {}, h('span', { class: 'fdot', style: { background: f.color } }), `${f.name}部队`),
-          h('div', { class: 'dim' }, `${a.kind === 'attack' ? '出征' : '调动/运输'} → ${CITIES[a.path[a.path.length - 1]!]!.name}`),
-          h('div', {}, `兵力 ${fmt(armyTroops(s, a))}`),
+          h('div', { class: 'dim' }, `${a.kind === 'attack' ? '出征' : a.kind === 'transport' ? '运输（不带武将，可被敌军截获）' : '调动'} → ${CITIES[a.path[a.path.length - 1]!]!.name}`),
+          h('div', {}, a.kind === 'transport' ? `载粮 ${fmt(a.cargo.food)} · 预备兵 ${fmt(a.cargo.reserve)}` : `兵力 ${fmt(armyTroops(s, a))}`),
           ...a.generals.map((id) => { const g = s.generals[id]!; return h('div', { class: 'row', style: { cursor: 'pointer' }, onclick: () => this.openGeneral(id) }, portrait(id, 36, f.color), h('span', {}, `${g.name} Lv${g.lv}`), h('span', { class: 'dim' }, `${UNITS[g.unit]!.name} ${g.troops}`)); }),
-          a.faction === s.player && !a.engaged ? h('button', { id: 'btn-recall', onclick: () => { retreatArmy(s, a); this.toast('部队正在撤回。'); this.sideKey = ''; this.refresh(); } }, '撤回最近城池') : null));
+          a.faction === s.player && !a.engaged && a.kind !== 'transport' ? h('button', { id: 'btn-recall', onclick: () => { retreatArmy(s, a); this.toast('部队正在撤回。'); this.sideKey = ''; this.refresh(); } }, '撤回最近城池') : null));
         return;
       }
     }
@@ -301,23 +335,24 @@ export class App implements AppApi {
         h('div', { class: 'kv' },
           h('span', { class: 'k' }, '农业'), h('span', {}, String(c.farm)), h('span', { class: 'k' }, '商业'), h('span', {}, String(c.commerce)),
           h('span', { class: 'k' }, '城防'), h('span', {}, String(c.wall)), h('span', { class: 'k' }, '民忠'), h('span', {}, String(Math.round(c.loyalty))),
-          own ? h('span', { class: 'k' }, '金/粮') : null, own ? h('span', {}, `${resTxt(s, c.owner, c.gold)} / ${resTxt(s, c.owner, c.food)}`) : null,
+          own ? h('span', { class: 'k' }, '粮草') : null, own ? h('span', {}, resTxt(s, c.owner, c.food)) : null,
           h('span', { class: 'k' }, '驻军'), h('span', {}, `${gens.length} 将 / ${own ? troopTxt(s, c.owner, troops, c.reserve) : fmt(troops + c.reserve)} 兵`)),
         h('div', { class: 'mini-btns' },
           own ? h('button', { class: 'primary', id: 'btn-enter', onclick: () => this.openCity(cid) }, '进入内政') : null,
           own ? h('button', { id: 'btn-expd', onclick: () => this.openExpedition(cid) }, '出征/调动') : null,
           !own ? h('button', { class: 'primary', id: 'btn-attack', onclick: () => this.attackFlow(cid) }, '出兵攻打') : null)));
+      if (!own) side.appendChild(trendBlock(s, c));
       side.appendChild(h('div', { class: 'card col' }, h('b', {}, '驻将'),
         ...gens.map((g) => h('div', { class: 'row', style: { cursor: 'pointer' }, onclick: () => this.openGeneral(g.id) }, portrait(g.id, 36, f.color), h('div', {}, h('div', {}, `${g.name} Lv${g.lv}`), h('div', { class: 'dim', style: { fontSize: '12px' } }, `武${g.wu} 智${g.zhi} · ${UNITS[g.unit]!.name} ${g.troops}`)))),
         gens.length === 0 ? h('div', { class: 'dim' }, '无驻将') : null));
     } else {
       const my = ownerCities(s, s.player);
       side.appendChild(h('div', { class: 'card col' }, h('h3', {}, FACTIONS[s.player]!.name), h('div', { class: 'dim' }, '单击城池或部队查看详情。'),
-        ...my.map((c) => h('div', { class: 'row', style: { cursor: 'pointer' }, onclick: () => { this.mapView.selectedCity = c.id; this.mapView.centerOn(c.id); this.sideKey = ''; this.refresh(); } }, h('span', {}, CITIES[c.id]!.name), h('span', { class: 'dim' }, `金${resTxt(s, c.owner, c.gold)} 兵${troopTxt(s, c.owner, generalsInCity(s, c.id, c.owner).reduce((a, g) => a + g.troops, 0), c.reserve)}`)))));
+        ...my.map((c) => h('div', { class: 'row', style: { cursor: 'pointer' }, onclick: () => { this.mapView.selectedCity = c.id; this.mapView.centerOn(c.id); this.sideKey = ''; this.refresh(); } }, h('span', {}, CITIES[c.id]!.name), h('span', { class: 'dim' }, `${CITY_MODE_SHORT[c.mode]}兵${troopTxt(s, c.owner, generalsInCity(s, c.id, c.owner).reduce((a, g) => a + g.troops, 0), c.reserve)}`)))));
     }
     // 进行中的己方部队
     const mine = s.armies.filter((a) => a.faction === s.player);
-    if (mine.length) side.appendChild(h('div', { class: 'card col' }, h('b', {}, `行军中的部队（${mine.length}）`), ...mine.map((a) => h('div', { class: 'row', style: { cursor: 'pointer' }, onclick: () => { this.mapView.selectedArmy = a.id; this.mapView.selectedCity = -1; this.sideKey = ''; this.refresh(); } }, h('span', {}, `${s.generals[a.generals[0]!]!.name}军`), h('span', { class: 'dim' }, `→${CITIES[a.path[a.path.length - 1]!]!.name} ${fmt(armyTroops(s, a))}兵`)))));
+    if (mine.length) side.appendChild(h('div', { class: 'card col' }, h('b', {}, `行军中的部队（${mine.length}）`), ...mine.map((a) => h('div', { class: 'row', style: { cursor: 'pointer' }, onclick: () => { this.mapView.selectedArmy = a.id; this.mapView.selectedCity = -1; this.sideKey = ''; this.refresh(); } }, h('span', {}, a.kind === 'transport' ? '运输队' : `${s.generals[a.generals[0]!]!.name}军`), h('span', { class: 'dim' }, a.kind === 'transport' ? `→${CITIES[a.path[a.path.length - 1]!]!.name} 粮${fmt(a.cargo.food)} 兵${fmt(a.cargo.reserve)}` : `→${CITIES[a.path[a.path.length - 1]!]!.name} ${fmt(armyTroops(s, a))}兵`)))));
     // 难度/剧本
     side.appendChild(h('div', { class: 'dim', style: { fontSize: '12px' } }, `剧本：${SCENARIOS[s.scenarioId]!.name} · 难度：${DIFFICULTY_INFO[s.difficulty].name}`));
     side.appendChild(h('div', { class: 'dim', style: { fontSize: '12px' } }, `天下形势：${s.factions.filter((f2) => f2.alive).length} 个势力存续`));
@@ -367,6 +402,8 @@ export class App implements AppApi {
     const s = this.state;
     const prevMonth = s.month;
     const r = advanceDay(s);
+    if (r.newMonth) this.root.querySelector('#idle-banner')?.remove();
+    this.remindIdle();
     if (r.newMonth) {
       if (this.settings.autoSave && (s.month - 1) % 3 === 0 && absMonth(s) !== this.lastAutoSaveMonth) { this.lastAutoSaveMonth = absMonth(s); autoSave(localStorage, s); }
       void prevMonth;

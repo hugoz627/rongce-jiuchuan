@@ -1,7 +1,7 @@
 /** 日历推进：把经营、AI、事件、行军组合起来。 */
 import { GameState } from './types';
 import { processMonth } from './economy';
-import { runAI } from './ai';
+import { runAI, runDelegates } from './ai';
 import { runQuestPilot } from './questpilot';
 import { processEvents } from './events';
 import { PendingBattle, stepArmies, autoResolve } from './campaign';
@@ -20,6 +20,7 @@ export function advanceDay(s: GameState, autopilot: Autopilot = false, pick: Rec
   s.day++;
   let newMonth = false;
   if (s.day > 30) {
+    runDelegates(s); // 月末：委任的城池让当月仍空闲的武将自动做事（玩家亲自下的命令已先占用了武将）
     s.day = 1;
     s.month++;
     if (s.month > 12) { s.month = 1; s.year++; }

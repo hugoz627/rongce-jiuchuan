@@ -36,5 +36,9 @@ export function sandboxCopy(s: GameState, opts?: Partial<SandboxOpts>): GameStat
 // ---- 命令里用到的小工具 ----
 import { CityState, GeneralState } from './types';
 export const markActed = (s: GameState, g: GeneralState): void => { g.acted = !infActions(s, g.faction); };
-export const hasRes = (s: GameState, c: CityState, k: 'gold' | 'food', n: number): boolean => infRes(s, c.owner) || c[k] >= n;
-export const spendRes = (s: GameState, c: CityState, k: 'gold' | 'food', n: number): void => { if (!infRes(s, c.owner)) c[k] -= n; };
+/** 金钱取自国库，粮草取自该城 */
+export const hasRes = (s: GameState, c: CityState, k: 'gold' | 'food', n: number): boolean => infRes(s, c.owner) || (k === 'gold' ? s.factions[c.owner]!.treasury >= n : c.food >= n);
+export const spendRes = (s: GameState, c: CityState, k: 'gold' | 'food', n: number): void => {
+  if (infRes(s, c.owner)) return;
+  if (k === 'gold') s.factions[c.owner]!.treasury -= n; else c.food -= n;
+};

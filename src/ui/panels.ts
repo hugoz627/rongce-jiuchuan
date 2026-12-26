@@ -2,15 +2,17 @@
 import { AppApi } from './appapi';
 import { bar, clear, fmt, h, modal, ModalHandle } from './dom';
 import { portrait } from './portrait';
-import { CityState, GeneralState } from '../core/types';
+import { CITY_MODES, CityMode, CityState, GeneralState } from '../core/types';
 import {
-  captivesIn, cityCap, cityDef, effMaxHp, effMaxMp, effWu, effZhi, expNeed, freeGeneralsIn, generalsInCity, itemBonus, troopCap, unitAvailable,
+  captivesIn, cityCap, cityDef, cityDistance, ownerCities, effMaxHp, effMaxMp, effWu, effZhi, expNeed, freeGeneralsIn, generalsInCity, itemBonus, troopCap, unitAvailable,
 } from '../core/world';
 import {
   cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdRelief, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce, CmdResult,
-  cityHarvest, cityIncome, cityUpkeep, COST,
+  cityHarvest, cityIncome, cityUpkeep, cityBesieged, COST, cmdBatch, cmdSetFloor, cmdSetMode, BATCH_LABELS, BatchKind,
 } from '../core/economy';
-import { dispatchArmy, planPath, armySpeed } from '../core/campaign';
+import { calcCityLoss, cityShare } from '../core/treasury';
+import { dispatchArmy, planPath, armySpeed, cmdTransport, transportPath, convoyDays, pathRisk, remainingDays } from '../core/campaign';
+import { payrollFloor } from '../core/ai';
 import { canLearn, MAX_SKILLS, skillLearnCost, formationAvailable } from '../core/generals';
 import { equipItem, unequipItem } from '../core/world';
 import { UNITS } from '../data/units';
@@ -52,7 +54,7 @@ function genChip(app: AppApi, g: GeneralState, extra?: string): HTMLElement {
 }
 
 // ================= 城池内政 =================
-const TABS = ['概览', '内政', '武将', '出征/调动', '设施', '人才与外交'] as const;
+const TABS = ['概览', '内政', '武将', '运输', '出征/调动', '设施', '人才与外交', '委任'] as const;
 type Tab = (typeof TABS)[number];
 
 export function openCityPanel(app: AppApi, cityId: number, tab: string = '概览'): ModalHandle {
@@ -66,13 +68,15 @@ export function openCityPanel(app: AppApi, cityId: number, tab: string = '概览
     const s = app.state;
     const city = s.cities[cityId]!;
     clear(tabs);
-    for (const t of TABS) tabs.appendChild(h('button', { class: cur === t ? 'active' : '', 'data-tab': t, onclick: () => { cur = t; render(); } }, t));
+    for (const t of TABS) tabs.appendChild(h('button', { class: (cur === t ? 'active' : '') + (t === '运输' ? ' hl' : ''), 'data-tab': t, onclick: () => { cur = t; render(); } }, t === '运输' ? '🚚 运输' : t));
     clear(body);
     const own = city.owner === s.player;
     if (!own) { body.appendChild(h('div', { class: 'bad' }, '这不是你的城池。')); return; }
-    if (cur === '概览') body.appendChild(overview(app, city, render));
+    if (cur === '概览') body.appendChild(overview(app, city, render, (t) => { cur = t; render(); }));
     else if (cur === '内政') body.appendChild(domestic(app, city, cmd, (c) => { cmd = c; render(); }, msg, render));
     else if (cur === '武将') body.appendChild(generalsTab(app, city, render));
+    else if (cur === '运输') body.appendChild(transportTab(app, city, render));
+    else if (cur === '委任') body.appendChild(delegateTab(app, city, render));
     else if (cur === '出征/调动') body.appendChild(expeditionForm(app, city.id, undefined, render, () => {}));
     else if (cur === '设施') body.appendChild(facilitiesTab(app, city, render));
     else body.appendChild(talentTab(app, city, render, msg));
@@ -84,7 +88,7 @@ export function openCityPanel(app: AppApi, cityId: number, tab: string = '概览
   return m;
 }
 
-function overview(app: AppApi, city: CityState, render: () => void): HTMLElement {
+function overview(app: AppApi, city: CityState, render: () => void, goTab: (t: Tab) => void): HTMLElement {
   const s = app.state;
   const def = cityDef(city.id);
   const cap = cityCap(def.size);
@@ -96,23 +100,27 @@ function overview(app: AppApi, city: CityState, render: () => void): HTMLElement
   const select = h('select', { id: 'gov-select', onchange: (e: Event) => { const v = Number((e.target as HTMLSelectElement).value); const r = cmdGovernor(s, city.id, v); res(app, r, render); } },
     h('option', { value: -1 }, '（无）'), ...gens.map((g) => h('option', { value: g.id, selected: g.id === city.governor }, g.name))) as HTMLSelectElement;
   const total = gens.reduce((a, g) => a + g.troops, 0);
+  const nat = nationLine(s, city.owner);
   return h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '16px' } },
     h('div', { class: 'col grow' },
+      h('div', { class: 'row card' }, h('div', { class: 'grow dim', id: 'ov-nation' }, nat), h('button', { class: 'primary', id: 'btn-open-transport', title: '把粮草、预备兵运到别的己方城池，无需派武将', onclick: () => goTab('运输') }, '🚚 运输')),
       h('div', { class: 'card col' },
         h('div', {}, h('span', { class: 'fdot', style: { background: FACTIONS[city.owner]!.color } }), h('b', {}, FACTIONS[city.owner]!.name), h('span', { class: 'dim' }, `  ${def.region} · ${def.size === 'L' ? '大城' : def.size === 'M' ? '中城' : '小城'} · ${{ plain: '平原', forest: '林地', hill: '山地', river: '水畔' }[def.terrain]}`)),
         statLine('农业', city.farm, cap), statLine('商业', city.commerce, cap), statLine('城防', city.wall, cap), statLine('民忠', city.loyalty)),
       h('div', { class: 'card' }, h('div', { class: 'kv' },
-        h('span', { class: 'k' }, '金钱'), h('span', { class: 'gold' }, resTxt(s, city.owner, city.gold)),
+        h('span', { class: 'k' }, '国库（全国通用）'), h('span', { class: 'gold', id: 'ov-treasury' }, resTxt(s, city.owner, s.factions[city.owner]!.treasury)),
         h('span', { class: 'k' }, '粮草'), h('span', { class: 'gold' }, resTxt(s, city.owner, city.food)),
         h('span', { class: 'k' }, '人口'), h('span', {}, fmt(city.pop)),
         h('span', { class: 'k' }, '预备兵'), h('span', {}, resTxt(s, city.owner, city.reserve)),
         h('span', { class: 'k' }, '驻军'), h('span', {}, `${gens.length} 将 / ${fmt(total)} 兵`),
-        h('span', { class: 'k' }, '月收入'), h('span', { class: 'good' }, `+${fmt(income)} 金`),
-        h('span', { class: 'k' }, '月军费'), h('span', { class: 'bad' }, infRes(s, city.owner) ? '免（体验模式）' : `-${fmt(up.gold)} 金 / -${fmt(up.food)} 粮`),
+        h('span', { class: 'k' }, '本城月上缴'), h('span', { class: 'good' }, cityBesieged(s, city) ? '0（围城中，本月不上缴）' : `+${fmt(income)} 金`),
+        h('span', { class: 'k' }, '本城月军饷'), h('span', { class: 'bad' }, infRes(s, city.owner) ? '免（体验模式）' : `-${fmt(up.gold)} 金 / -${fmt(up.food)} 粮`),
+        h('span', { class: 'k' }, '国库份额'), h('span', { id: 'ov-share' }, `${(cityShare(s, city.id) * 100).toFixed(1)}%  若失守约损失 ${fmt(calcCityLoss(s, city.id).loss)} 金${calcCityLoss(s, city.id).capital ? '（含首府加损）' : ''}`),
         h('span', { class: 'k' }, '下次收获'), h('span', {}, s.month <= 6 ? `6月：+${fmt(Math.round(city.farm * 4 * (0.6 + city.loyalty / 250)))} 粮` : `10月：+${fmt(Math.round(city.farm * 8 * (0.6 + city.loyalty / 250)))} 粮`),
         h('span', { class: 'k' }, '本月（预估）'), h('span', {}, harvest ? `收获 +${fmt(harvest)} 粮` : '—')))),
     h('div', { class: 'col', style: { width: '300px' } },
-      h('div', { class: 'card col' }, h('div', { class: 'dim' }, '太守'), h('div', { class: 'row' }, gov ? portrait(gov.id, 48) : null, select)),
+      h('div', { class: 'card col' }, h('div', { class: 'dim' }, '太守'), h('div', { class: 'row' }, gov ? portrait(gov.id, 48) : null, select),
+        h('div', { class: 'row' }, h('span', { class: 'dim' }, '管理方式：'), h('b', { id: 'ov-mode' }, CITY_MODES.find((m) => m[0] === city.mode)![1]), h('button', { class: 'small', onclick: () => goTab('委任') }, '更改'))),
       h('div', { class: 'card' }, h('div', { class: 'dim' }, '设施'), h('div', { class: 'kv' }, ...(['barracks', 'stable', 'forge', 'academy'] as const).flatMap((k) => [h('span', { class: 'k' }, facName[k]), h('span', {}, `Lv${city.fac[k]}`)])), city.building ? h('div', { class: 'gold' }, `建设中：${facName[city.building.kind]}（剩 ${city.building.months} 月）`) : null),
       h('div', { class: 'card' }, h('div', { class: 'dim' }, '相邻'), h('div', { style: { lineHeight: '1.7' } }, ...neighborInfo(app, city.id)))));
 }
@@ -126,13 +134,13 @@ function neighborInfo(app: AppApi, id: number): HTMLElement[] {
 }
 
 const COMMANDS: Array<[string, string, string]> = [
-  ['farm', '开发农业', `耗金 ${COST.develop}，提升农业（影响收获与人口上限）`],
-  ['commerce', '开发商业', `耗金 ${COST.develop}，提升商业（影响月收入）`],
-  ['wall', '修筑城防', `耗金 ${COST.wall}，提升城防（守城时城门更坚固、箭塔更多）`],
-  ['relief', '安民', `耗金 ${COST.reliefGold}、粮 ${COST.reliefFood}，提升民忠（影响收入、收获与人口）`],
-  ['tax', '征税', '立刻征收一笔钱，代价是民忠下降（民忠低于35不可用）'],
-  ['recruit', '征兵', '耗金与粮，消耗人口，增加预备兵'],
-  ['search', '搜索人才', `耗金 ${COST.search}，可能发现在野武将、宝物或钱财`],
+  ['farm', '开发农业', `耗国库 ${COST.develop} 金，提升农业（影响收获与人口上限）`],
+  ['commerce', '开发商业', `耗国库 ${COST.develop} 金，提升商业（影响月收入）`],
+  ['wall', '修筑城防', `耗国库 ${COST.wall} 金，提升城防（守城时城门更坚固、箭塔更多）`],
+  ['relief', '安民', `耗国库 ${COST.reliefGold} 金、本城粮 ${COST.reliefFood}，提升民忠（影响收入、收获与人口）`],
+  ['tax', '征税', '立刻向国库征收一笔钱，代价是民忠下降（民忠低于35不可用）'],
+  ['recruit', '征兵', '耗国库金钱与本城粮草，消耗人口，增加预备兵'],
+  ['search', '搜索人才', `耗国库 ${COST.search} 金，可能发现在野武将、宝物或钱财`],
   ['train', '练兵', '耗粮 100，武将获得大量经验'],
 ];
 
@@ -156,7 +164,11 @@ function domestic(app: AppApi, city: CityState, cmd: string, setCmd: (c: string)
     msg.textContent = r.msg;
   };
   const desc = COMMANDS.find((c) => c[0] === cmd)![2];
+  const idleN = gens.filter((g) => !g.acted).length;
+  const batch = (k: BatchKind) => { const r = cmdBatch(s, city.id, k); msg.textContent = r.msg; msg.className = r.ok ? 'good' : 'bad'; app.toast(r.msg, !r.ok); app.sfx(r.ok ? 'ok' : 'err'); app.refresh(); render(); msg.textContent = r.msg; };
   return h('div', { class: 'col' },
+    h('div', { class: 'row card', id: 'batch-row', style: { flexWrap: 'wrap' } }, h('b', {}, `本城空闲武将（${idleN}）全部执行：`),
+      ...(['farm', 'commerce', 'wall', 'recruit', 'train', 'relief'] as BatchKind[]).map((k) => h('button', { class: 'small', 'data-batch': k, disabled: idleN === 0, onclick: () => batch(k) }, BATCH_LABELS[k]))),
     h('div', { class: 'row', style: { flexWrap: 'wrap' } }, ...COMMANDS.map(([k, name]) => h('button', { class: cmd === k ? 'active' : '', 'data-cmd': k, onclick: () => setCmd(k) }, name))),
     h('div', { class: 'dim' }, desc),
     h('table', { class: 't' },
@@ -253,6 +265,69 @@ function talentTab(app: AppApi, city: CityState, render: () => void, msg: HTMLEl
     h('div', { class: 'row' }, dipSel, h('button', { class: 'small', id: 'btn-truce', disabled: others.length === 0, onclick: () => doRes(cmdTruce(s, s.player, Number(dipSel.value), city.id)) }, `赠礼求和（${COST.truce}金）`), h('span', { class: 'dim' }, '成功则一年内互不攻伐。')));
 }
 
+/** 全国一行：城数、国库、月收入、月军饷 */
+function nationLine(s: AppApi['state'], f: number): string {
+  const cs = s.cities.filter((c) => c.owner === f);
+  const inc = cs.reduce((a, c) => a + (cityBesieged(s, c) ? 0 : cityIncome(s, c)), 0);
+  const up = cs.reduce((a, c) => a + cityUpkeep(s, c).gold, 0);
+  const free = infRes(s, f);
+  return `全国 ${cs.length} 城  国库 ${resTxt(s, f, s.factions[f]!.treasury)}  月收入 +${fmt(inc)}  月军饷 ${free ? '免' : '-' + fmt(up)}  （${free ? '体验模式' : `每月约 ${inc - up >= 0 ? '+' : ''}${fmt(inc - up)}`}）`;
+}
+
+// ================= 运输（不派武将，路上有时间，可能被截获） =================
+function transportTab(app: AppApi, city: CityState, render: () => void): HTMLElement {
+  const s = app.state;
+  const others = ownerCities(s, s.player).filter((c) => c.id !== city.id).sort((a, b) => cityDistance(a.id, city.id) - cityDistance(b.id, city.id));
+  const inTransit = s.armies.filter((a) => a.kind === 'transport' && a.faction === s.player);
+  const list = h('div', { class: 'col', id: 'convoy-list' }, h('b', {}, `在途的运输队（${inTransit.length}）`),
+    ...(inTransit.length ? inTransit.map((a) => h('div', { class: 'row dim' }, `${cityDef(a.origin).name} → ${cityDef(a.path[a.path.length - 1]!).name}：粮 ${fmt(a.cargo.food)} · 兵 ${fmt(a.cargo.reserve)} · 约 ${remainingDays(a)} 日`)) : [h('div', { class: 'dim' }, '暂无。')]));
+  if (!others.length) return h('div', { class: 'col' }, h('div', { class: 'dim' }, '你只有这一座城，没有可运输的目的地。'), list);
+  const dest = h('select', { id: 'tp-dest', style: { minWidth: '260px' } }, ...others.map((c) => h('option', { value: c.id }, `${cityDef(c.id).name}（粮 ${resTxt(s, c.owner, c.food)} · 预备兵 ${resTxt(s, c.owner, c.reserve)}）`))) as HTMLSelectElement;
+  const inp = (id: string, max: number) => h('input', { type: 'number', min: 0, max, value: 0, id, style: { width: '110px' }, oninput: () => update() }) as HTMLInputElement;
+  const food = inp('tp-food', city.food);
+  const reserve = inp('tp-reserve', city.reserve);
+  const preview = h('div', { id: 'tp-preview', style: { lineHeight: '1.7' } });
+  const update = () => {
+    const to = Number(dest.value);
+    const path = transportPath(s, s.player, city.id, to);
+    preview.className = 'dim';
+    preview.textContent = path ? `路线：${path.map((p) => CITIES[p]!.name).join(' → ')} ｜ 约 ${convoyDays(path)} 日${pathRisk(s, s.player, path) ? ' ｜ ⚠ 沿途靠近敌境：敌军在近旁时运输队可能被截获（粮草被夺、预备兵散失）' : ' ｜ 沿途安全'}` : '两城之间没有一条完全经过己方城池的道路，无法运输。';
+  };
+  dest.onchange = update;
+  const quick = (el: HTMLInputElement, max: number) => h('span', { class: 'row', style: { gap: '3px' } }, ...([['¼', 0.25], ['½', 0.5], ['全部', 1]] as Array<[string, number]>).map(([l, k]) => h('button', { class: 'small', onclick: () => { el.value = String(Math.floor(max * k)); update(); } }, l)));
+  const go = h('button', { class: 'primary', id: 'btn-transport-go', onclick: () => {
+    const r = cmdTransport(s, city.id, Number(dest.value), { food: Number(food.value) || 0, reserve: Number(reserve.value) || 0 });
+    app.toast(r.msg, !r.ok);
+    app.sfx(r.ok ? 'move' : 'err');
+    app.refresh();
+    if (r.ok) render();
+  } }, '启程');
+  update();
+  return h('div', { class: 'col' },
+    h('div', { class: 'dim', style: { lineHeight: '1.7' } }, '运输只需选目的城和数量，不必派武将。金钱已是全国通用的国库，不用运；这里运的是粮草与预备兵。路上要走几日，敌军靠近时可能被截获。'),
+    h('div', { class: 'row' }, h('span', {}, '目的城池：'), dest),
+    h('div', { class: 'row' }, h('span', {}, '粮草'), food, quick(food, city.food), h('span', { class: 'dim' }, `（本城 ${resTxt(s, city.owner, city.food)}）`)),
+    h('div', { class: 'row' }, h('span', {}, '预备兵'), reserve, quick(reserve, city.reserve), h('span', { class: 'dim' }, `（本城 ${resTxt(s, city.owner, city.reserve)}）`)),
+    preview, h('div', { class: 'row' }, go), h('hr', { style: { width: '100%', borderColor: '#333' } }), list);
+}
+
+// ================= 委任（太守） =================
+function delegateTab(app: AppApi, city: CityState, render: () => void): HTMLElement {
+  const s = app.state;
+  const fs = s.factions[s.player]!;
+  const mine = ownerCities(s, s.player);
+  const set = (id: number, m: CityMode) => res(app, cmdSetMode(s, id, m), render);
+  const floorInp = h('input', { type: 'number', min: 0, step: 100, value: fs.floor, id: 'dg-floor', style: { width: '110px' } }) as HTMLInputElement;
+  const allSel = h('select', { id: 'dg-all' }, ...CITY_MODES.map(([k, n]) => h('option', { value: k }, n))) as HTMLSelectElement;
+  return h('div', { class: 'col' },
+    h('div', { class: 'dim', style: { lineHeight: '1.7' } }, '委任后，这座城在每月末让当月仍空闲的武将自动做事（征兵、编成、开发、修城、建设施、学技能、安民等），用的是与敌方势力相同的决策逻辑。你亲自下的命令优先（先下的命令占用武将，余下的才会自动执行）。'),
+    h('div', { class: 'col card', id: 'dg-modes' }, h('b', {}, `${cityDef(city.id).name} 的管理方式`),
+      ...CITY_MODES.map(([k, n, d]) => h('label', { class: 'row', style: { cursor: 'pointer' } }, h('input', { type: 'radio', name: 'dg-mode', value: k, 'data-mode': k, checked: city.mode === k, onchange: () => set(city.id, k) }), h('b', { style: { width: '80px' } }, n), h('span', { class: 'dim' }, d)))),
+    h('div', { class: 'row card' }, h('span', {}, '把全部城池（共 ' + mine.length + ' 座）都设为：'), allSel, h('button', { id: 'dg-all-go', onclick: () => { for (const c of mine) cmdSetMode(s, c.id, allSel.value as CityMode); app.toast(`已把 ${mine.length} 座城都设为“${CITY_MODES.find((m) => m[0] === allSel.value)![1]}”。`); app.refresh(); render(); } }, '应用')),
+    h('div', { class: 'row card' }, h('span', {}, '国库保底金额：'), floorInp, h('button', { id: 'dg-floor-go', onclick: () => res(app, cmdSetFloor(s, Number(floorInp.value)), render) }, '保存'),
+      h('span', { class: 'dim' }, `委任的城不会把国库花到这个数以下；另外系统会自动保留军饷安全垫（现为 ${fmt(payrollFloor(s, s.player))} 金），免得欠饷逃兵。`)));
+}
+
 // ================= 出征 / 调动 =================
 export function expeditionForm(app: AppApi, fromId: number, presetTarget: number | undefined, rerender: () => void, onDone: () => void): HTMLElement {
   const s = app.state;
@@ -268,7 +343,6 @@ export function expeditionForm(app: AppApi, fromId: number, presetTarget: number
   const preview = h('div', { class: 'dim', id: 'exp-preview' });
   const cargoBox = h('div', { class: 'row' });
   const inp = (id: string, max: number) => h('input', { type: 'number', min: 0, max, value: 0, id, style: { width: '90px' } }) as HTMLInputElement;
-  const gold = inp('exp-gold', city.gold);
   const food = inp('exp-food', city.food);
   const reserve = inp('exp-reserve', city.reserve);
   const list = h('div', { class: 'col' });
@@ -276,7 +350,7 @@ export function expeditionForm(app: AppApi, fromId: number, presetTarget: number
     const t = Number(targetSel.value);
     const own = s.cities[t]!.owner === s.player;
     clear(cargoBox);
-    if (own) cargoBox.append(h('span', { class: 'dim' }, '运输：'), '金', gold, '粮', food, '预备兵', reserve);
+    if (own) cargoBox.append(h('span', { class: 'dim' }, '随军附带（金钱已是全国通用的国库；只运粮、兵可直接用“运输”，不占武将）：'), '粮', food, '预备兵', reserve);
     const ids = [...picked];
     const path = planPath(s, s.player, fromId, t);
     const troops = ids.reduce((a, id) => a + s.generals[id]!.troops, 0);
@@ -296,7 +370,7 @@ export function expeditionForm(app: AppApi, fromId: number, presetTarget: number
   targetSel.onchange = update;
   const go = h('button', { class: 'primary', id: 'btn-dispatch', onclick: () => {
     const t = Number(targetSel.value);
-    const r = dispatchArmy(s, fromId, [...picked], t, { gold: Number(gold.value) || 0, food: Number(food.value) || 0, reserve: Number(reserve.value) || 0 });
+    const r = dispatchArmy(s, fromId, [...picked], t, { food: Number(food.value) || 0, reserve: Number(reserve.value) || 0 });
     app.toast(r.msg, !r.ok);
     app.sfx(r.ok ? 'move' : 'err');
     if (r.ok) { app.refresh(); onDone(); rerender(); }
@@ -429,7 +503,7 @@ export function openFactionList(app: AppApi): ModalHandle {
   const rows = s.factions.map((f) => {
     const cs = s.cities.filter((c) => c.owner === f.id);
     const gs = s.generals.filter((g) => g.status === 'active' && g.faction === f.id);
-    return { f, cities: cs.length, gens: gs.length, troops: gs.reduce((a, g) => a + g.troops, 0) + cs.reduce((a, c) => a + c.reserve, 0), gold: cs.reduce((a, c) => a + c.gold, 0) };
+    return { f, cities: cs.length, gens: gs.length, troops: gs.reduce((a, g) => a + g.troops, 0) + cs.reduce((a, c) => a + c.reserve, 0), gold: f.treasury };
   }).sort((a, b) => b.cities - a.cities);
   const body = h('table', { class: 't' }, h('tr', {}, h('th', {}, '势力'), h('th', {}, '君主'), h('th', {}, '城池'), h('th', {}, '武将'), h('th', {}, '兵力'), h('th', {}, '金钱'), h('th', {}, '状态')),
     ...rows.map((r) => h('tr', { style: { opacity: r.f.alive ? 1 : 0.45 } },

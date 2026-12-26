@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mkGame } from './helpers';
+import { asOldFormat } from './helpers';
 import { GameState, SAVE_VERSION } from '../src/core/types';
 import { advanceDay, autoScenes } from '../src/core/game';
 import { finishScene, generateDispatch, monthlyStory, questViews, startQuest, tickQuests, questTargets } from '../src/core/quests';
@@ -49,11 +50,11 @@ describe('主线推进与分支', () => {
     // 不会“点一下就完成”：只有真正积累到粮储才成功
     tickQuests(s);
     expect(active(s, 'm1')).toBeDefined();
-    const gold0 = ownerCities(s, 2).reduce((a, c) => a + c.gold, 0);
+    const gold0 = s.factions[2]!.treasury;
     setFood(s, 12000);
     tickQuests(s);
     expect(q.status).toBe('done');
-    expect(ownerCities(s, 2).reduce((a, c) => a + c.gold, 0)).toBeGreaterThan(gold0);
+    expect(s.factions[2]!.treasury).toBeGreaterThan(gold0);
     expect(s.pendingScenes.some((p) => p.id === 'm1_done')).toBe(true);
   });
   it('第一章逾期失败：忠诚与民忠受损，主线仍继续', () => {
@@ -340,6 +341,7 @@ describe('任务存档与旧档升级', () => {
     const env = JSON.parse(serialize(s));
     for (const k of ['quests', 'pendingScenes', 'deliveries', 'captureLog', 'story']) delete env.state[k];
     for (const g of env.state.generals) delete g.ambitionDone;
+    asOldFormat(env);
     env.version = 1;
     env.state.version = 1;
     env.checksum = checksum(env.state);

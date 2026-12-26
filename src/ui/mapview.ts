@@ -1,3 +1,4 @@
+import { trendTip } from './trend';
 import { GameState } from '../core/types';
 import { CITIES, ROADS, WORLD_H, WORLD_W } from '../data/map';
 import { FACTIONS } from '../data/factions';
@@ -162,11 +163,12 @@ export class MapView {
     let html = '';
     if (this.hoverArmy >= 0) {
       const a = s.armies.find((x) => x.id === this.hoverArmy);
-      if (a) html = `<b>${FACTIONS[a.faction]!.name}军</b><br>${s.generals[a.generals[0]!]!.name}等 ${a.generals.length} 将 · ${Math.round(armyTroops(s, a))} 兵<br>目的地：${CITIES[a.path[a.path.length - 1]!]!.name}`;
+      if (a && a.kind === 'transport') html = `<b>${FACTIONS[a.faction]!.name}运输队</b><br>粮 ${a.cargo.food} · 预备兵 ${a.cargo.reserve}<br>目的地：${CITIES[a.path[a.path.length - 1]!]!.name}（不带武将，可被敌军截获）`;
+      else if (a) html = `<b>${FACTIONS[a.faction]!.name}军</b><br>${s.generals[a.generals[0]!]!.name}等 ${a.generals.length} 将 · ${Math.round(armyTroops(s, a))} 兵<br>目的地：${CITIES[a.path[a.path.length - 1]!]!.name}`;
     } else if (this.hoverCity >= 0) {
       const c = s.cities[this.hoverCity]!;
       const def = CITIES[c.id]!;
-      html = `<b>${def.name}</b>（${def.region}）<br>${FACTIONS[c.owner]!.name}${c.owner === s.player ? ' · 我方' : ''}<br>驻将 ${generalsInCity(s, c.id, c.owner).length} · 兵 ${Math.round(generalsInCity(s, c.id, c.owner).reduce((t, g) => t + g.troops, 0) + c.reserve)}`;
+      html = `<b>${def.name}</b>（${def.region}）<br>${FACTIONS[c.owner]!.name}${c.owner === s.player ? ' · 我方' : ''}<br>驻将 ${generalsInCity(s, c.id, c.owner).length} · 兵 ${Math.round(generalsInCity(s, c.id, c.owner).reduce((t, g) => t + g.troops, 0) + c.reserve)}${c.owner !== s.player ? `<br>${trendTip(s, c)}` : ''}`;
     }
     if (!html) { tip.style.display = 'none'; return; }
     tip.innerHTML = html;
@@ -313,7 +315,7 @@ export class MapView {
       const q = armyPos(a);
       const p = this.toScreen(q.x, q.y);
       g.font = 'bold 11px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
-      const t = String(Math.round(armyTroops(s, a)));
+      const t = a.kind === 'transport' ? `粮${Math.round(a.cargo.food)}` : String(Math.round(armyTroops(s, a)));
       g.lineWidth = 3; g.strokeStyle = 'rgba(8,10,14,0.95)'; g.strokeText(t, p.x, p.y - 20 * Math.min(1.2, z + 0.3));
       g.fillStyle = '#fff'; g.fillText(t, p.x, p.y - 20 * Math.min(1.2, z + 0.3));
     }
@@ -372,7 +374,8 @@ export class MapView {
     g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.ellipse(0, 9, 13, 5, 0, 0, 7); g.fill();
     g.rotate(ang);
     g.fillStyle = f.color; g.strokeStyle = '#0b0b0b'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(16, 0); g.lineTo(-8, -11); g.lineTo(-4, 0); g.lineTo(-8, 11); g.closePath(); g.fill(); g.stroke();
+    if (a.kind === 'transport') { g.fillRect(-9, -7, 18, 14); g.strokeRect(-9, -7, 18, 14); g.fillStyle = '#0b0b0b'; g.fillRect(-4, -2, 8, 4); } // 运输队：小车
+    else { g.beginPath(); g.moveTo(16, 0); g.lineTo(-8, -11); g.lineTo(-4, 0); g.lineTo(-8, 11); g.closePath(); g.fill(); g.stroke(); }
     g.restore();
     g.fillStyle = '#fff';
     g.beginPath(); g.arc(p.x, p.y, 3, 0, 7); g.fill();

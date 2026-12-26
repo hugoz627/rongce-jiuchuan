@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mkGame, playerCity } from './helpers';
+import { mkGame, playerCity, setTreasury, treasury } from './helpers';
 import {
   cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cityHarvest, cityIncome, cityUpkeep, processMonth,
 } from '../src/core/economy';
@@ -8,17 +8,19 @@ import { captureGeneral } from '../src/core/politics';
 import { gainExp } from '../src/core/generals';
 
 describe('经济结算', () => {
-  it('月度结算：金钱=收入-军费，粮食按军费扣除，10 月有收获', () => {
+  it('月度结算：国库 = 各城收入之和 − 全国军饷，粮食按各城军费扣除，10 月有收获', () => {
     const s = mkGame();
     const c = playerCity(s);
     s.month = 3;
-    const g0 = c.gold;
-    const income = cityIncome(s, c);
-    const up = cityUpkeep(s, c);
+    const mine = ownerCities(s, s.player);
+    const g0 = treasury(s);
+    const income = mine.reduce((a, x) => a + cityIncome(s, x), 0);
+    const up = mine.reduce((a, x) => a + cityUpkeep(s, x).gold, 0);
+    const upf = cityUpkeep(s, c).food;
     const f0 = c.food;
     processMonth(s);
-    expect(c.gold).toBe(g0 + income - up.gold);
-    expect(c.food).toBe(f0 - up.food);
+    expect(treasury(s)).toBe(g0 + income - up);
+    expect(c.food).toBe(f0 - upf);
     s.month = 10;
     const f1 = c.food;
     const harvest = cityHarvest(c, 10);
@@ -37,15 +39,15 @@ describe('经济结算', () => {
     expect(c.food).toBeGreaterThanOrEqual(0);
     expect(gs.reduce((a, g) => a + g.troops, 0)).toBeLessThan(before);
   });
-  it('军饷不足时士兵逃散', () => {
+  it('军饷不足时国库归零，士兵逃散', () => {
     const s = mkGame();
     const c = playerCity(s);
     s.month = 2;
-    c.gold = 0;
-    c.commerce = 0; c.pop = 0;
+    setTreasury(s, 0);
+    for (const x of ownerCities(s, s.player)) { x.commerce = 0; x.pop = 0; }
     const before = c.reserve + generalsInCity(s, c.id, s.player).reduce((a, g) => a + g.troops, 0);
     processMonth(s);
-    expect(c.gold).toBe(0);
+    expect(treasury(s)).toBe(0);
     expect(c.reserve + generalsInCity(s, c.id, s.player).reduce((a, g) => a + g.troops, 0)).toBeLessThan(before);
   });
   it('难度影响 AI 收入而非玩家收入', () => {
@@ -69,17 +71,18 @@ describe('经济结算', () => {
     expect(cmdDevelop(s, c.id, g.id, 'farm').ok).toBe(false);
     processMonth(s);
     c.farm = cityCap(cityDef(c.id).size);
-    c.gold = 5000;
+    setTreasury(s, 5000);
     expect(cmdDevelop(s, c.id, g.id, 'farm').ok).toBe(false);
   });
   it('征兵消耗金钱与人口并增加预备兵', () => {
     const s = mkGame();
     const c = playerCity(s);
     const g = generalsInCity(s, c.id, s.player)[0]!;
-    const { gold, pop, reserve } = c;
+    const { pop, reserve } = c;
+    const gold = treasury(s);
     const r = cmdRecruit(s, c.id, g.id);
     expect(r.ok).toBe(true);
-    expect(c.gold).toBeLessThan(gold);
+    expect(treasury(s)).toBeLessThan(gold);
     expect(c.pop).toBeLessThan(pop);
     expect(c.reserve).toBeGreaterThan(reserve);
   });
@@ -87,9 +90,9 @@ describe('经济结算', () => {
     const s = mkGame();
     const c = playerCity(s);
     const g = generalsInCity(s, c.id, s.player)[0]!;
-    c.gold = 10;
+    setTreasury(s, 10);
     expect(cmdDevelop(s, c.id, g.id, 'commerce').ok).toBe(false);
-    expect(c.gold).toBe(10);
+    expect(treasury(s)).toBe(10);
     expect(g.acted).toBe(false);
   });
   it('兵种解锁依赖设施与等级', () => {
@@ -118,10 +121,10 @@ describe('经济结算', () => {
   it('设施建造需要时间并扣费', () => {
     const s = mkGame();
     const c = playerCity(s);
-    c.gold = 10000;
+    setTreasury(s, 10000);
     const lv = c.fac.stable;
     expect(cmdBuild(s, c.id, 'stable').ok).toBe(true);
-    expect(c.gold).toBeLessThan(10000);
+    expect(treasury(s)).toBeLessThan(10000);
     expect(cmdBuild(s, c.id, 'forge').ok).toBe(false);
     for (let i = 0; i < 3; i++) processMonth(s);
     expect(c.fac.stable).toBe(lv + 1);
@@ -134,7 +137,7 @@ describe('经济结算', () => {
     gainExp(s, g, 5000);
     expect(g.lv).toBeGreaterThan(lv);
     g.skills = []; g.wu = 90; g.zhi = 90; g.lv = 20;
-    c.gold = 5000;
+    setTreasury(s, 5000);
     expect(cmdLearn(s, g.id, 0).ok).toBe(true);
     expect(g.skills).toContain(0);
     expect(cmdLearn(s, g.id, 0).ok).toBe(false);
@@ -144,7 +147,7 @@ describe('经济结算', () => {
     const c = playerCity(s);
     const g = generalsInCity(s, c.id, s.player)[0]!;
     g.loyalty = 50;
-    c.gold = 2000;
+    setTreasury(s, 2000);
     expect(cmdReward(s, c.id, g.id, { gold: 200 }).ok).toBe(true);
     expect(g.loyalty).toBeGreaterThan(50);
   });
@@ -155,7 +158,7 @@ describe('经济结算', () => {
       const c = playerCity(s);
       const hidden = s.generals.find((g) => g.status === 'hidden' && g.loc === c.id);
       if (!hidden) continue;
-      c.gold = 99999;
+      setTreasury(s, 99999);
       for (let i = 0; i < 12 && hidden.status === 'hidden'; i++) {
         const idle = generalsInCity(s, c.id, s.player).find((g) => !g.acted);
         if (!idle) { processMonth(s); continue; }
@@ -198,6 +201,6 @@ describe('经济结算', () => {
   it('长期运行不会出现负数或 NaN', () => {
     const s = mkGame();
     for (let i = 0; i < 120; i++) { processMonth(s); s.month = (s.month % 12) + 1; }
-    for (const c of ownerCities(s, 0)) for (const k of ['gold', 'food', 'pop', 'reserve', 'farm', 'commerce', 'wall'] as const) { expect(Number.isFinite(c[k])).toBe(true); expect(c[k]).toBeGreaterThanOrEqual(0); }
+    for (const c of ownerCities(s, 0)) for (const k of ['food', 'pop', 'reserve', 'farm', 'commerce', 'wall'] as const) { expect(Number.isFinite(c[k])).toBe(true); expect(c[k]).toBeGreaterThanOrEqual(0); }
   });
 });
