@@ -6,7 +6,7 @@ import {
   freeGeneralsIn, cityDef, factionGenerals,
 } from './world';
 import {
-  cityUpkeep, cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdRelief, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
+  cityBesieged, cityIncome, cityUpkeep, cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdTax, cmdRelief, cmdGovernor, cmdHire, cmdLearn, cmdRecruit, cmdReward, cmdSearch, cmdTrain, cmdTruce,
 } from './economy';
 import { dispatchArmy, armyTroops } from './campaign';
 import { FACTIONS } from '../data/factions';
@@ -18,6 +18,7 @@ import { SKILLS } from '../data/skills';
 import { canLearn, MAX_SKILLS } from './generals';
 import { truceActive } from './politics';
 import { ITEMS } from '../data/items';
+import { infRes, noAttack } from './sandbox';
 
 function hostileNeighbors(s: GameState, c: CityState): CityState[] {
   return NEIGHBORS[c.id]!.map((n) => s.cities[n]!).filter((n) => n.owner !== c.owner && !truceActive(s, c.owner, n.owner));
@@ -58,10 +59,16 @@ export function runAI(s: GameState, f: number, opts: { think?: number } = {}): v
   const think = opts.think ?? DIFFICULTY_INFO[s.difficulty].aiThink;
   const stagn = Math.min(0.6, Math.max(0, (s.flags['stagnation'] ?? 0) - 15) / 40);
   const cities = ownerCities(s, f);
-  // ---- 各城内政 ----
-  for (const c of cities) {
+  // ---- 各城内政：国库按全国需要分配给各城，不让一座城把钱花光 ----
+  const floor = payrollFloor(s, f, AI_PAYROLL_MONTHS);
+  const weights = budgetWeights(s, f, cities);
+  const order = cities.map((c, i) => ({ c, w: weights[i]! }));
+  let left = order.reduce((a, x) => a + x.w, 0);
+  for (const { c, w } of order) {
+    const budget = cityBudget(fs.treasury - floor, left > 0 ? w / left : 0);
+    left -= w;
     if (!rng.chance(Math.min(1, think + 0.1))) continue;
-    cityTurn(s, f, c, rng, p);
+    cityTurn(s, f, c, rng, p, { mode: 'balanced', floor, budget, tax: true });
   }
   // ---- 宝物分配 ----
   if (fs.stash.length && rng.chance(0.5)) distributeItems(s, f);
@@ -74,9 +81,94 @@ export function runAI(s: GameState, f: number, opts: { think?: number } = {}): v
   saveRng(s, rng);
 }
 
-function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FACTIONS)[number]['personality']): void {
+/** 委任：月末，亲自管理之外的城池由太守按所选方式，让空闲武将自动做事（亲自下的命令已先占用了武将，故优先）。 */
+export function runDelegates(s: GameState): void {
+  const f = s.player;
+  const fs = s.factions[f]!;
+  if (!fs.alive) return;
+  const cities = ownerCities(s, f).filter((c) => c.mode !== 'self');
+  if (!cities.length) return;
+  const rng = rngOf(s);
+  const p = FACTIONS[f]!.personality;
+  const floor = Math.max(fs.floor, payrollFloor(s, f));
+  const weights = budgetWeights(s, f, cities);
+  let left = weights.reduce((a, x) => a + x, 0);
+  cities.forEach((c, i) => {
+    const w = weights[i]!;
+    const budget = cityBudget(fs.treasury - floor, left > 0 ? w / left : 0, CITY_BUDGET_CAP);
+    left -= w;
+    cityTurn(s, f, c, rng, p, { mode: c.mode as CityPolicy['mode'], floor, budget, sustain: true });
+  });
+  saveRng(s, rng);
+}
+
+export interface CityPolicy {
+  mode: 'balanced' | 'econ' | 'military' | 'wall';
+  floor: number; // 国库保底：不得把国库花到这个数以下
+  budget: number; // 本城本月可动用的金钱
+  sustain?: boolean; // 征兵前核算长期军饷（委任为 true；AI 与托管者在战时不卡这一条）
+  tax?: boolean; // 国库见底时是否允许征税（AI 允许，每月全国至多征一座城；玩家的委任不征税）
+}
+
+/** 一次征兵（至多约 700 人）带来的每月军饷 */
+const RECRUIT_UPKEEP = 63;
+/** 军饷安全垫月数：委任与 AI 都至少留足这么多个月的军饷在国库里 */
+export const PAYROLL_MONTHS = 3;
+/** AI（与模拟托管）的安全垫月数：手头本就不宽裕的小势力不能被它卡死，故比委任的玩家松一些；征兵前的长期结余核算两边相同 */
+export const AI_PAYROLL_MONTHS = 1.5;
+/** 委任时单座城每月至多动用“可花国库”的这一比例：只委任一座城时，它也花不光全国的钱（AI 的各城本就按权重分摊，不设此限） */
+export const CITY_BUDGET_CAP = 0.35;
+const cityBudget = (spendable: number, share: number, cap = 1): number => Math.max(0, spendable) * Math.min(share, cap);
+
+/** 全国每月的军饷（金）与收入（不计围城），及两者之差 */
+export function monthlyBalance(s: GameState, f: number): { income: number; upkeep: number; net: number } {
+  let up = 0;
+  let inc = 0;
+  for (const c of ownerCities(s, f)) { up += cityUpkeep(s, c).gold; inc += cityBesieged(s, c) ? 0 : cityIncome(s, c); }
+  return { income: inc, upkeep: up, net: inc - up };
+}
+
+/** 军饷安全垫：国库里至少留足 3 个月军饷（并补上月收入不抵军饷的缺口），免得欠饷逃兵 */
+export function payrollFloor(s: GameState, f: number, months: number = PAYROLL_MONTHS): number {
+  const b = monthlyBalance(s, f);
+  return Math.max(Math.round(b.upkeep - b.income), Math.round(b.upkeep * months));
+}
+
+/** 各城分得预算的权重：前线 ×1.8，正被来袭 ×3，无人驻守的城为 0 */
+function budgetWeights(s: GameState, f: number, cities: CityState[]): number[] {
+  const attacked = new Set<number>();
+  for (const a of s.armies) if (a.faction !== f && a.kind === 'attack') attacked.add(a.path[a.path.length - 1]!);
+  return cities.map((c) => {
+    if (!generalsInCity(s, c.id, f).length) return 0;
+    return (hostileNeighbors(s, c).length > 0 ? 1.8 : 1) * (attacked.has(c.id) ? 1.7 : 1);
+  });
+}
+
+/** 各委任方式对各类开支的偏好 */
+const MODE_W: Record<CityPolicy['mode'], { farm: number; commerce: number; wall: number; recruit: number; build: Array<'barracks' | 'stable' | 'forge' | 'academy'> | null }> = {
+  balanced: { farm: 1, commerce: 1, wall: 1, recruit: 1, build: null },
+  econ: { farm: 1.35, commerce: 1.5, wall: 0.55, recruit: 0.6, build: ['academy', 'barracks', 'stable', 'forge'] },
+  military: { farm: 0.8, commerce: 0.8, wall: 0.8, recruit: 1.6, build: ['barracks', 'forge', 'stable', 'academy'] },
+  wall: { farm: 0.8, commerce: 0.8, wall: 2.4, recruit: 1.1, build: ['barracks', 'stable', 'forge', 'academy'] },
+};
+
+function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FACTIONS)[number]['personality'], pol: CityPolicy): void {
   const gens = generalsInCity(s, c.id, f);
   if (!gens.length) return;
+  const fs = s.factions[f]!;
+  const t0 = fs.treasury;
+  const free = infRes(s, f);
+  /** 本城此刻还能花的钱：既不得动用保底，也不得超出本城本月预算 */
+  const avail = () => (free ? 1e9 : Math.min(fs.treasury - pol.floor, pol.budget - (t0 - fs.treasury)));
+  const W = MODE_W[pol.mode];
+  const isAi = f !== s.player;
+  const D = DIFFICULTY_INFO[s.difficulty];
+  const months = s.stats.monthsPlayed;
+  const early = isAi ? Math.max(0, 1 - months / D.aiEarlyMonths) : 0; // 开局头几年：AI 的前线加固与扩军放缓
+  // AI 的城防与编成兵力按进度逐步放开（玩家一侧不受此限）：不至于不设防，也不会开局几个月就筑满
+  const csize = cityDef(c.id).size === 'L' ? 1000 : cityDef(c.id).size === 'M' ? 650 : 400;
+  const wallLimit = isAi ? csize * Math.min(1, D.aiWallStart + D.aiWallSlope * months) : Infinity;
+  const ramp = isAi ? Math.min(1, D.aiRampStart + (1 - D.aiRampStart) * (months / D.aiEarlyMonths)) : 1;
   if (c.governor < 0 || !gens.some((g) => g.id === c.governor)) {
     cmdGovernor(s, c.id, gens.sort((a, b) => effZhi(s, b) - effZhi(s, a))[0]!.id);
   }
@@ -84,8 +176,8 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
   // 编成
   const wantSiege = border && rng.chance(0.5);
   for (const g of gens) {
-    const cap = troopCap(s, g);
-    if (c.reserve > 0 && g.troops < cap * 0.9) {
+    const cap = Math.floor(troopCap(s, g) * ramp);
+    if ((c.reserve > 0 || free) && g.troops < cap * 0.9) {
       const unit = g.troops === 0 ? pickUnit(s, c, g, rng, wantSiege) : g.unit;
       const form = g.troops === 0 || rng.chance(0.1) ? pickFormation(g, rng) : g.formation;
       cmdAssign(s, c.id, g.id, unit, cap, form);
@@ -107,27 +199,33 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
   // 登用在野
   for (const fr of freeGeneralsIn(s, c.id)) {
     const who = byStat('zhi')[0];
-    if (who && c.gold > 300 && rng.chance(0.5 + p.recruit * 0.4)) cmdHire(s, c.id, who.id, fr.id);
+    if (who && avail() > 300 && rng.chance(0.5 + p.recruit * 0.4)) cmdHire(s, c.id, who.id, fr.id);
   }
   // 赏赐
-  for (const g of gens) if (g.loyalty < 58 && c.gold > 500 && rng.chance(0.7)) cmdReward(s, c.id, g.id, { gold: 300 });
+  for (const g of gens) if (g.loyalty < 58 && avail() > 500 && rng.chance(0.7)) cmdReward(s, c.id, g.id, { gold: 300 });
+  // 民心：征兵与开销会拖低民忠，民忠一低收入就掉；趁手头宽裕先安民，过低时暂停征兵
+  for (let i = 0; i < (c.loyalty < 40 ? 2 : 1); i++) {
+    if (c.loyalty < 58 && c.food > 1200 && avail() > 300) { const who = byStat('zhi')[0]; if (who) cmdRelief(s, c.id, who.id); }
+  }
   // 征兵
   const gap = gens.reduce((a, g) => a + Math.max(0, troopCap(s, g) - g.troops), 0);
-  const needRecruit = c.reserve < gap * 0.7 + (border ? 600 : 100);
-  let recruits = border ? 2 : 1;
+  const needRecruit = c.reserve < gap * 0.7 * W.recruit + (border ? 600 : 100);
+  let recruits = Math.max(1, Math.round((border ? 2 : 1) * W.recruit * (1 - 0.5 * early)));
   if (needRecruit && c.food > cityUpkeep(s, c).food * 3) {
     for (const g of byStat('wu')) {
-      if (recruits <= 0 || c.gold < 400 || c.pop < 12000) break;
+      if (recruits <= 0 || avail() < 400 || (c.pop < 12000 && !free) || (c.loyalty < 38 && !free)) break;
+      // 新增的兵每月都要军饷：月结余扣掉这一批的军饷后若转负，就不再征兵（长期收支必须养得起）
+      if (!free && pol.sustain && monthlyBalance(s, f).net < RECRUIT_UPKEEP) break;
       if (cmdRecruit(s, c.id, g.id).ok) recruits--;
     }
   }
   // 建设
-  if (c.gold > 1800 && !c.building && rng.chance(0.35)) {
-    const want: Array<'barracks' | 'stable' | 'forge' | 'academy'> = rng.shuffle(['stable', 'forge', 'barracks', 'academy']);
+  if (avail() > 1800 && !c.building && rng.chance(0.35)) {
+    const want: Array<'barracks' | 'stable' | 'forge' | 'academy'> = W.build ?? rng.shuffle(['stable', 'forge', 'barracks', 'academy']);
     for (const k of want) if (cmdBuild(s, c.id, k).ok) break;
   }
   // 学技能
-  if (c.gold > 1200 && rng.chance(0.25)) {
+  if (avail() > 1200 && rng.chance(0.25)) {
     const g = rng.pick(gens);
     if (g.skills.length < MAX_SKILLS) {
       const cand = SKILLS.filter((sk) => canLearn(g, sk.id).ok && (sk.kind === 'aid' || (sk.kind === 'wu' ? g.wu >= g.zhi : g.zhi >= g.wu)));
@@ -139,26 +237,24 @@ function cityTurn(s: GameState, f: number, c: CityState, rng: Rng, p: (typeof FA
   const hasHidden = s.generals.some((x) => x.status === 'hidden' && x.loc === c.id) || s.itemLoc.some((l) => l.t === 'c' && l.id === c.id);
   if (hasHidden && rng.chance(searchP)) {
     const who = byStat('zhi')[0];
-    if (who && c.gold > 300) cmdSearch(s, c.id, who.id);
+    if (who && avail() > 300) cmdSearch(s, c.id, who.id);
   }
-  // 民心低落时安民
-  if (c.loyalty < 45 && c.food > 1500 && c.gold > 400) { const who = byStat('zhi')[0]; if (who) cmdRelief(s, c.id, who.id); }
-  // 缺钱且民心尚可时征税
-  if (c.gold < 500 && c.loyalty > 60) { const who = byStat('zhi')[0]; if (who) cmdTax(s, c.id, who.id); }
+  // 国库见底且民心尚可时征税
+  if (pol.tax && fs.treasury < 500 && c.loyalty > 60 && s.flags['tax' + f] !== months) { const who = byStat('zhi')[0]; if (who && cmdTax(s, c.id, who.id).ok) s.flags['tax' + f] = months; }
   // 开发
   const cap = cityDef(c.id).size === 'L' ? 1000 : cityDef(c.id).size === 'M' ? 650 : 400;
   for (const g of byStat('zhi')) {
     if (g.acted) continue;
-    if (c.gold < 260) break;
-    const wallNeed = border ? 1.2 : 0.5;
+    if (avail() < 260) break;
+    const wallNeed = (border ? 1.2 * (1 - 0.4 * early) : 0.5) * W.wall;
     const scores: Array<['farm' | 'commerce' | 'wall', number]> = [
-      ['farm', (1 - c.farm / cap) * (0.5 + p.econ) * (c.food < 4000 ? 1.6 : 1)],
-      ['commerce', (1 - c.commerce / cap) * (0.6 + p.econ)],
-      ['wall', (1 - c.wall / cap) * wallNeed * (1.2 - p.econ * 0.4)],
+      ['farm', (1 - c.farm / cap) * (0.5 + p.econ) * (c.food < 4000 ? 1.6 : 1) * W.farm],
+      ['commerce', (1 - c.commerce / cap) * (0.6 + p.econ) * W.commerce],
+      ['wall', c.wall >= wallLimit ? 0 : (1 - c.wall / cap) * wallNeed * (1.2 - p.econ * 0.4)],
     ];
     scores.sort((a, b) => b[1] - a[1]);
     let done = false;
-    for (const [k] of scores) if (cmdDevelop(s, c.id, g.id, k).ok) { done = true; break; }
+    for (const [k] of scores) { if (k === 'wall' && c.wall >= wallLimit) continue; if (cmdDevelop(s, c.id, g.id, k).ok) { done = true; break; } }
     if (!done) cmdTrain(s, c.id, g.id);
   }
   for (const g of idle) if (!g.acted && c.food > 300) cmdTrain(s, c.id, g.id);
@@ -190,8 +286,7 @@ function maybeTruce(s: GameState, f: number, rng: Rng): void {
     }
   }
   if (worst >= 0 && ratioMax > 1.8 && rng.chance(0.6)) {
-    const rich = mine.sort((a, b) => b.gold - a.gold)[0]!;
-    if (rich.gold > 900) cmdTruce(s, f, worst, rich.id);
+    if (s.factions[f]!.treasury > 900 + payrollFloor(s, f, AI_PAYROLL_MONTHS)) cmdTruce(s, f, worst, mine[0]!.id);
   }
 }
 
@@ -237,10 +332,9 @@ function reinforce(s: GameState, f: number): void {
     if (dist > 1400) continue;
     const send = gens.sort((a2, b2) => b2.troops - a2.troops).slice(0, Math.min(isBorder ? 2 : 4, here.length - keep));
     if (!send.length) continue;
-    const goldSend = c.gold > 3000 && !isBorder ? Math.floor(c.gold * 0.4) : 0;
     const foodSend = c.food > 9000 && !isBorder ? Math.floor(c.food * 0.3) : 0;
     const reserveSend = !isBorder && c.reserve > 500 ? Math.floor(c.reserve * 0.7) : 0;
-    if (dispatchArmy(s, c.id, send.map((g) => g.id), needy.id, { gold: goldSend, food: foodSend, reserve: reserveSend }).ok) sent++;
+    if (dispatchArmy(s, c.id, send.map((g) => g.id), needy.id, { food: foodSend, reserve: reserveSend }).ok) sent++;
   }
 }
 
@@ -284,6 +378,7 @@ function attackPlan(s: GameState, f: number, rng: Rng, p: (typeof FACTIONS)[numb
       const d = cityDefenseWithWall(s, t);
       const ratio = force / d;
       const isPlayer = t.owner === s.player;
+      if (isPlayer && noAttack(s)) continue; // 体验模式：敌方不主动进攻
       const era = Math.min(0.6, Math.max(0, (s.year - s.startYear - 4) / 40));
       const snow = mine.length >= 20 ? 0.5 : mine.length >= 16 ? 0.38 : mine.length >= 12 ? 0.25 : mine.length >= 8 ? 0.12 : 0; // 大国乘势：后期不至于长年僵持
       const weakFoe = s.cities.filter((x) => x.owner === t.owner).length <= 2 ? 0.25 : 0;

@@ -3,14 +3,30 @@
 import { CityState, GameState, GeneralState, QuestState } from './types';
 import { Cond, StatKey, questDef } from '../data/quests';
 import { captivesIn, effWu, effZhi, freeGeneralsIn, generalPower, generalsInCity, ownerCities, troopCap } from './world';
-import { cityHarvest, cityUpkeep, cmdAssign, cmdBuild, cmdCaptive, cmdDevelop, cmdHire, cmdRecruit, cmdRelief, cmdReward, cmdSearch, cmdTrain, cmdTruce } from './economy';
-import { armyTroops, dispatchArmy } from './campaign';
+import { CmdResult, cityHarvest, cityUpkeep, cmdAssign, cmdCaptive, cmdTrain } from './economy';
+import * as E from './economy';
+import { payrollFloor } from './ai';
+import { armyTroops, cmdTransport, dispatchArmy } from './campaign';
 import { evalCond } from './quests';
 import { cityDefense } from './ai';
 import { truceActive } from './politics';
 import { NEIGHBORS } from '../data/map';
 import { cityDistance } from './world';
 
+const gold = (s: GameState) => s.factions[s.player]!.treasury;
+/** 托管者也像稳妥的玩家一样：花钱不动用军饷安全垫（国库是全国共用的，不守这条就会把全国军饷花光、逃兵） */
+const spendable = (s: GameState) => gold(s) - payrollFloor(s, s.player, 0.5);
+function guarded<A extends unknown[]>(f: (s: GameState, ...a: A) => CmdResult) {
+  return (s: GameState, ...a: A): CmdResult => (spendable(s) > 200 ? f(s, ...a) : { ok: false, msg: '国库吃紧，保留军饷' });
+}
+const cmdBuild = guarded(E.cmdBuild);
+const cmdDevelop = guarded(E.cmdDevelop);
+const cmdHire = guarded(E.cmdHire);
+const cmdRecruit = guarded(E.cmdRecruit);
+const cmdRelief = guarded(E.cmdRelief);
+const cmdReward = guarded(E.cmdReward);
+const cmdSearch = guarded(E.cmdSearch);
+const cmdTruce = guarded(E.cmdTruce);
 const idle = (s: GameState, c: CityState) => generalsInCity(s, c.id, s.player).filter((g) => !g.acted);
 const wise = (s: GameState, c: CityState) => idle(s, c).sort((a, b) => effZhi(s, b) - effZhi(s, a))[0];
 
@@ -25,7 +41,7 @@ function secure(s: GameState): void {
     const foes = NEIGHBORS[c.id]!.map((n) => s.cities[n]!).filter((x) => x.owner !== me && !truceActive(s, me, x.owner));
     if (!foes.length) continue;
     const threat = Math.max(...foes.map((x) => cityDefense(s, x)), s.armies.filter((a) => a.faction !== me && a.path[a.path.length - 1] === c.id).reduce((a, x) => a + armyTroops(s, x), 0) * 1.3);
-    for (let i = 0; i < 2 && cityDefense(s, c) < threat * 1.1; i++) { const g = idle(s, c).sort((a, b) => effWu(s, b) - effWu(s, a))[0]; if (!g || c.gold < 350 || (!sustainable(s, c) && !besieged(s, c.id)) || !cmdRecruit(s, c.id, g.id).ok) break; }
+    for (let i = 0; i < 2 && cityDefense(s, c) < threat * 1.1; i++) { const g = idle(s, c).sort((a, b) => effWu(s, b) - effWu(s, a))[0]; if (!g || gold(s) < 350 || (!sustainable(s, c) && !besieged(s, c.id)) || !E.cmdRecruit(s, c.id, g.id).ok) break; }
     for (const g of generalsInCity(s, c.id, me)) if (c.reserve > 0) cmdAssign(s, c.id, g.id, g.unit, troopCap(s, g), g.formation);
   }
 }
@@ -113,8 +129,9 @@ const weakest = (s: GameState, ok?: (c: CityState) => boolean) => adjacent(s, ok
 
 function seekTruce(s: GameState, f: number): void {
   if (truceActive(s, s.player, f) || !s.factions[f]!.alive) return;
-  for (const c of ownerCities(s, s.player).filter((x) => x.gold >= 900).sort((a, b) => b.gold - a.gold).slice(0, 2)) {
-    cmdTruce(s, s.player, f, c.id);
+  const mine = ownerCities(s, s.player);
+  for (let i = 0; i < 2 && mine.length && spendable(s) >= 900; i++) {
+    cmdTruce(s, s.player, f, mine[0]!.id);
     if (truceActive(s, s.player, f)) return;
   }
 }
@@ -127,6 +144,15 @@ function send(s: GameState, to: number, gen: GeneralState | undefined, food = 0)
   if (!from) return;
   const g = generalsInCity(s, from.id, me).sort((a, b) => a.troops - b.troops)[0]!;
   dispatchArmy(s, from.id, [g.id], to, { food: Math.min(food, Math.max(0, from.food - g.troops * 0.2 - 100)) });
+}
+
+/** 用“运输”把粮草送往某城（不派武将）：从存粮最多、且有己方道路相通的城池发运 */
+function ship(s: GameState, to: number, food: number): void {
+  const from = ownerCities(s, s.player).filter((c) => c.id !== to).sort((a, b) => b.food - a.food);
+  for (const c of from) {
+    const give = Math.min(food, Math.max(0, c.food - cityUpkeep(s, c).food * 4));
+    if (give >= Math.min(food, 600) && cmdTransport(s, c.id, to, { food: give }).ok) return;
+  }
 }
 
 function pursue(s: GameState, q: QuestState, c: Cond): void {
@@ -143,7 +169,7 @@ function pursue(s: GameState, q: QuestState, c: Cond): void {
     case 'allLoyalty': disperse(s); for (const x of mine) if (x.loyalty < c.v + 3) { let any = false; for (let i = 0; i < 6 && x.loyalty < c.v + 3 && x.food > cityUpkeep(s, x).food * 2; i++) { const g = wise(s, x); if (!g || !cmdRelief(s, x.id, g.id).ok) break; any = true; } if (any) continue; if (!generalsInCity(s, x.id, me).length) send(s, x.id, undefined, 1500); } break;
     case 'troops': for (const x of mine) for (const g of idle(s, x).sort((a, b) => effWu(s, b) - effWu(s, a)).slice(0, 2)) cmdRecruit(s, x.id, g.id); break;
     case 'troopsAt': { const id = at(c.city); for (const x of mine.filter((y) => y.id === id)) for (const g of idle(s, x)) cmdRecruit(s, x.id, g.id); break; }
-    case 'fac': { const cand = mine.filter((x) => x.fac[c.kind] < c.lv && !x.building).sort((a, b) => b.fac[c.kind] - a.fac[c.kind] || b.gold - a.gold); if (mine.filter((x) => x.building?.kind === c.kind).length < c.n) for (const x of cand) if (cmdBuild(s, x.id, c.kind).ok) break; break; }
+    case 'fac': { const cand = mine.filter((x) => x.fac[c.kind] < c.lv && !x.building).sort((a, b) => b.fac[c.kind] - a.fac[c.kind]); if (mine.filter((x) => x.building?.kind === c.kind).length < c.n) for (const x of cand) if (cmdBuild(s, x.id, c.kind).ok) break; break; }
     case 'gensGain': case 'captives': case 'recruited':
       for (const x of mine) {
         if (c.t !== 'captives') for (const p of captivesIn(s, x.id).filter((g) => g.captor === me)) cmdCaptive(s, x.id, p.id, 'recruit');
@@ -161,7 +187,7 @@ function pursue(s: GameState, q: QuestState, c: Cond): void {
     case 'truceWith': seekTruce(s, c.faction === -2 ? s.cities[city]?.owner ?? me : c.faction); break;
     case 'truces': { let need = c.n - s.factions.filter((f) => f.alive && f.id !== me && truceActive(s, me, f.id)).length; for (const f of s.factions.filter((x) => x.alive && x.id !== me && !truceActive(s, me, x.id))) { if (need <= 0) break; seekTruce(s, f.id); if (truceActive(s, me, f.id)) need--; } break; }
     case 'genAt': { const id = at(c.city); const g = s.generals[c.gen]!; if (g.faction === me) send(s, id, g, 1500); break; }
-    case 'delivered': { const id = at(c.city); if (!s.armies.some((a) => a.faction === me && a.kind === 'move' && a.path[a.path.length - 1] === id && a.cargo.food > 0)) send(s, id, undefined, c.food ?? 0); break; }
+    case 'delivered': { const id = at(c.city); if (!s.armies.some((a) => a.faction === me && (a.kind === 'move' || a.kind === 'transport') && a.path[a.path.length - 1] === id && a.cargo.food > 0)) ship(s, id, c.food ?? 0); break; }
     case 'govStat': develop(s, c.key, mine.filter((x) => x.governor === c.gen), 4); break;
     case 'together': { const a = s.generals[c.a]!; const b = s.generals[c.b]!; if (a.loc >= 0 && b.loc >= 0) send(s, a.loc, b); break; }
     default: break; // othersWar / fallen / noThreat 等：等待局势
@@ -185,6 +211,6 @@ export function runQuestPilot(s: GameState): number {
   // 守成类终章：条件齐备后也不轻举妄动
   if (act.some((q) => { const d = questDef(q.def)!; return d.layer === 'main' && d.objectives.some((c) => c.t === 'allLoyalty') && !d.objectives.some((c) => c.t === 'cities' && c.plus); })) think = Math.min(think, 0.35);
   // 留住主线人物
-  for (const c of ownerCities(s, s.player)) for (const g of generalsInCity(s, c.id, s.player)) if (g.loyalty < 65 && c.gold > 700) cmdReward(s, c.id, g.id, { gold: 300 });
+  for (const c of ownerCities(s, s.player)) for (const g of generalsInCity(s, c.id, s.player)) if (g.loyalty < 65 && spendable(s) > 700) cmdReward(s, c.id, g.id, { gold: 300 });
   return think;
 }

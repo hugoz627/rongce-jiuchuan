@@ -11,7 +11,7 @@ for (let d = 0; d < 360 * Number(process.env.YEARS ?? 20); d++) {
     for (const f of s.factions.filter((x) => x.alive)) {
       const cs = s.cities.filter((c) => c.owner === f.id);
       const gs = s.generals.filter((g) => g.faction === f.id && g.status === 'active');
-      console.log(FACTIONS[f.id]!.name.padEnd(5), '城', cs.length, '将', gs.length, '兵', gs.reduce((a, g) => a + g.troops, 0), '预备', cs.reduce((a, c) => a + c.reserve, 0), '金', cs.reduce((a, c) => a + c.gold, 0), '粮', cs.reduce((a, c) => a + c.food, 0), '商', cs.reduce((a, c) => a + c.commerce, 0));
+      console.log(FACTIONS[f.id]!.name.padEnd(5), '城', cs.length, '将', gs.length, '兵', gs.reduce((a, g) => a + g.troops, 0), '预备', cs.reduce((a, c) => a + c.reserve, 0), '金', f.treasury, '粮', cs.reduce((a, c) => a + c.food, 0), '商', cs.reduce((a, c) => a + c.commerce, 0));
     }
   }
 }

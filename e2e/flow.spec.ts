@@ -9,10 +9,10 @@ test('新开局 → 内政 → 出征 → 打完一场战斗 → 存档 → 读�
   await page.click('#btn-enter');
   await expect(page.locator('[data-modal-id="city"]')).toBeVisible();
   await page.click('[data-tab="内政"]');
-  const goldBefore = await page.evaluate(() => { const R = (window as any).__rongce; return R.app.state.cities[R.app.mapView.selectedCity].gold; });
+  const goldBefore = await page.evaluate(() => { const R = (window as any).__rongce; return R.app.state.factions[R.app.state.player].treasury; });
   await page.click('[data-cmd="commerce"]');
   await page.locator('[data-run]:not([disabled])').first().click();
-  const goldAfter = await page.evaluate(() => { const R = (window as any).__rongce; return R.app.state.cities[R.app.mapView.selectedCity].gold; });
+  const goldAfter = await page.evaluate(() => { const R = (window as any).__rongce; return R.app.state.factions[R.app.state.player].treasury; });
   expect(goldAfter).toBeLessThan(goldBefore);
   await page.click('[data-tab="武将"]');
   await page.click('#btn-fill');
@@ -59,16 +59,16 @@ test('新开局 → 内政 → 出征 → 打完一场战斗 → 存档 → 读�
 
   // ---- 存档 → 改变状态 → 读档 ----
   await page.evaluate(() => (window as any).__rongce.app.setSpeed(0));
-  const snapshot = await page.evaluate(() => { const s = (window as any).__rongce.app.state; return { y: s.year, m: s.month, d: s.day, gold: s.cities.filter((c: any) => c.owner === s.player).reduce((a: number, c: any) => a + c.gold, 0) }; });
+  const snapshot = await page.evaluate(() => { const s = (window as any).__rongce.app.state; return { y: s.year, m: s.month, d: s.day, gold: s.factions[s.player].treasury }; });
   await page.click('#btn-save');
   await page.locator('[data-slot="1"] [data-act="save"]').click();
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { const R = (window as any).__rongce; for (const c of R.app.state.cities) if (c.owner === R.app.state.player) c.gold += 12345; R.app.state.day = 17; });
+  await page.evaluate(() => { const R = (window as any).__rongce; R.app.state.factions[R.app.state.player].treasury += 12345; R.app.state.day = 17; });
   await page.reload();
   await page.click('#btn-load');
   await page.locator('[data-slot="1"] [data-act="load"]').click();
   await expect(page.locator('#dateEl')).toContainText('星历');
-  const restored = await page.evaluate(() => { const s = (window as any).__rongce.app.state; return { y: s.year, m: s.month, d: s.day, gold: s.cities.filter((c: any) => c.owner === s.player).reduce((a: number, c: any) => a + c.gold, 0) }; });
+  const restored = await page.evaluate(() => { const s = (window as any).__rongce.app.state; return { y: s.year, m: s.month, d: s.day, gold: s.factions[s.player].treasury }; });
   expect(restored).toEqual(snapshot);
   expect(errs).toEqual([]);
 });

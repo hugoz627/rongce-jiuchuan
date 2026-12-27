@@ -6,8 +6,10 @@ export interface Settings {
   showFps: boolean;
   tutorialDone: boolean;
   autoSave: boolean;
+  idleRemind: boolean; // 月末提醒：亲自管理的城里还有空闲武将
+  idleAutoPause: boolean; // 提醒时自动暂停
 }
-export const DEFAULT_SETTINGS: Settings = { musicVol: 0.5, sfxVol: 0.7, speed: 1, quality: 'high', showFps: false, tutorialDone: false, autoSave: true };
+export const DEFAULT_SETTINGS: Settings = { musicVol: 0.5, sfxVol: 0.7, speed: 1, quality: 'high', showFps: false, tutorialDone: false, autoSave: true, idleRemind: true, idleAutoPause: false };
 const KEY = 'rongce.settings';
 
 export function loadSettings(): Settings {

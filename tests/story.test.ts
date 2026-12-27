@@ -178,8 +178,9 @@ describe('结局逐一可达', () => {
       if (e.code === 3) { for (const c of s.cities) if (c.owner === f) { c.loyalty = 20; c.food = 0; } s.absDay = run.deadlineAbs; }
       else {
         let n = 0; for (const c of s.cities) if (n++ < 34) c.owner = f; // 夹具：把终章要求的局面直接摆出来
-        for (const c of s.cities) if (c.owner === f) { c.loyalty = 96; c.food += 4000; c.gold += 3000; c.farm = 900; c.commerce = 900; }
+        for (const c of s.cities) if (c.owner === f) { c.loyalty = 96; c.food += 4000; c.farm = 900; c.commerce = 900; }
         for (const o of s.factions) if (o.id !== f && o.alive) { s.factions[f]!.truce[o.id] = 1e9; o.truce[f] = 1e9; }
+        s.factions[f]!.treasury += 3000 * s.cities.filter((c) => c.owner === f).length;
         tickQuests(s);
         if (q.keep || q.minDays) expect(run.status, '须经得起时间').toBe('active');
         s.absDay = q.keep ? run.deadlineAbs : run.startAbs + (q.minDays ?? 0) + 1;
@@ -235,7 +236,7 @@ describe('班底与传闻', () => {
 
 describe('旧存档', () => {
   const load = (n: string) => gunzipSync(readFileSync(`tests/fixtures/${n}.json.gz`)).toString('utf8');
-  for (const n of ['v1-canglan', 'v1-moyuan', 'v2-canglan-midstory', 'v2-xuanshuang']) {
+  for (const n of ['v1-canglan', 'v1-moyuan', 'v2-canglan-midstory', 'v2-xuanshuang', 'v3-jinyao-year2']) {
     it(`${n}：由当时版本的代码真实写出，可读取、可继续推进两年、可再存`, () => {
       const r = deserialize(load(n));
       expect(r.ok, r.ok ? '' : r.error).toBe(true);
@@ -252,4 +253,15 @@ describe('旧存档', () => {
       expect(JSON.parse(serialize(s)).version).toBe(SAVE_VERSION);
     }, 60000);
   }
+});
+
+describe('场景保底', () => {
+  it('发言人都已离开时，场景也至少有一句旁白（否则界面无句可演会卡住）', () => {
+    const s = mkGame(0, 4, 1);
+    for (const g of s.generals) if (g.faction === s.player) { g.status = 'free'; g.faction = -1; }
+    for (const id of Object.keys(SCENES)) {
+      const v = resolveScene(s, id, {});
+      if (v) expect(v.lines.length, id).toBeGreaterThanOrEqual(1);
+    }
+  });
 });

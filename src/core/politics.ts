@@ -4,8 +4,11 @@ import { addLog, absMonth, ownerCities, factionGenerals, rngOf, saveRng, cityDis
 import { FACTIONS } from '../data/factions';
 import { NEIGHBORS } from '../data/map';
 import { loreOf } from '../data/lore';
+import { noLoss } from './sandbox';
+import { onJoined } from './cheats';
 
 export function handleGeneralDeath(s: GameState, g: GeneralState, reason: string): void {
+  if (g.status === 'active' && noLoss(s, g.faction)) return; // 体验模式：我方武将不会阵亡
   const f = g.faction;
   g.status = 'dead';
   g.troops = 0;
@@ -37,7 +40,7 @@ export function ensureRuler(s: GameState, f: number): void {
     const cs = ownerCities(s, f);
     const volunteer = s.generals.find((g) => (g.status === 'free') && cs.some((c) => c.id === g.loc));
     if (volunteer) {
-      volunteer.faction = f; volunteer.status = 'active'; volunteer.loyalty = 90;
+      volunteer.faction = f; volunteer.status = 'active'; volunteer.loyalty = 90; onJoined(s, volunteer);
       heirs.push(volunteer);
     } else return;
   }
@@ -56,6 +59,7 @@ export function ensureRuler(s: GameState, f: number): void {
 /** 武将被俘：移到俘获者的据点 */
 export function captureGeneral(s: GameState, g: GeneralState, captor: number, atCity: number): void {
   if (g.status !== 'active') return;
+  if (noLoss(s, g.faction)) return; // 体验模式：我方武将不会被俘
   const old = g.faction;
   const a = s.armies.find((x) => x.id === g.armyId);
   if (a) a.generals = a.generals.filter((id) => id !== g.id);
@@ -82,9 +86,11 @@ export function checkFactions(s: GameState): void {
   for (const fs of s.factions) {
     if (!fs.alive) continue;
     const cs = ownerCities(s, fs.id);
-    const marching = s.armies.some((a) => a.faction === fs.id);
+    const marching = s.armies.some((a) => a.faction === fs.id && a.kind !== 'transport');
     if (cs.length === 0 && !marching) {
       fs.alive = false;
+      fs.treasury = 0; // 国库随城而去（失去最后一城时的分成已在城破时结算）
+      s.armies = s.armies.filter((a) => !(a.faction === fs.id && a.kind === 'transport'));
       addLog(s, `${FACTIONS[fs.id]!.name}失去最后一座城池，宣告灭亡。`, 'event', fs.id);
       for (const g of s.generals) {
         if (g.faction === fs.id && g.status === 'active') {
@@ -139,6 +145,7 @@ export function handleOwnerChange(s: GameState, cityId: number, to: number): voi
   }
   c.owner = to;
   c.governor = -1;
+  c.remit = []; c.hist = []; c.mode = 'self';
   c.loyalty = Math.max(50, c.loyalty);
   s.captureLog.push({ by: to, from, city: cityId, abs: s.absDay });
   checkFactions(s);
@@ -165,8 +172,11 @@ export function submitRemnants(s: GameState): void {
       const at = g.loc >= 0 && g.armyId < 0 ? g.loc : mine[0]!.id;
       g.armyId = -1; g.loc = at;
       if (g.id === f.ruler) { g.faction = -1; g.status = 'free'; g.troops = 0; } // 旧主归隐
-      else { g.faction = h; g.loyalty = Math.max(50, Math.min(65, g.loyalty)); }
+      else { g.faction = h; g.loyalty = Math.max(50, Math.min(65, g.loyalty)); onJoined(s, g); }
     }
+    // 纳土归附：整个国库一并归入霸主（和平易主，不按城破结算）
+    s.factions[h]!.treasury += s.factions[f.id]!.treasury;
+    s.factions[f.id]!.treasury = 0;
     for (const c of mine) handleOwnerChange(s, c.id, h);
     if (s.ending) return;
   }

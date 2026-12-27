@@ -14,6 +14,8 @@ import { gainExp } from './generals';
 import { bondBonus, traitMods } from './lore';
 import { captureGeneral, checkFactions } from './politics';
 import { CmdResult } from './economy';
+import { fastMarch, infRes, noLoss, sandboxOf } from './sandbox';
+import { lossLine, settleCityLoss } from './treasury';
 
 export interface PendingBattle {
   kind: 'field' | 'siege';
@@ -37,7 +39,7 @@ export function armySpeed(s: GameState, a: ArmyState): number {
     bonus += itemBonus(s, g).spd;
   }
   const f = Math.max(0.6, Math.min(1.6, minSpd / 50));
-  return 14 * f * (1 + bonus / Math.max(1, a.generals.length) / 100);
+  return 14 * f * (1 + bonus / Math.max(1, a.generals.length) / 100) * (fastMarch(s, a.faction) ? 4 : 1);
 }
 
 export function armyPos(a: ArmyState): { x: number; y: number } {
@@ -57,7 +59,7 @@ export function planPath(s: GameState, faction: number, from: number, to: number
 
 export function dispatchArmy(
   s: GameState, fromCity: number, genIds: number[], target: number,
-  cargo: { gold?: number; food?: number; reserve?: number } = {},
+  cargo: { food?: number; reserve?: number } = {},
 ): CmdResult & { army?: ArmyState } {
   const city = s.cities[fromCity]!;
   if (target === fromCity) return fail('目标与出发地相同');
@@ -74,19 +76,16 @@ export function dispatchArmy(
   if (!path) return fail('无路可达');
   const troops = gens.reduce((t, g) => t + g.troops, 0);
   const ration = Math.round(troops * 0.2);
-  const gold = Math.max(0, Math.floor(cargo.gold ?? 0));
   const food = Math.max(0, Math.floor(cargo.food ?? 0));
   const reserve = Math.max(0, Math.floor(cargo.reserve ?? 0));
-  if (hostile && (gold || food || reserve)) return fail('出征部队不能携带运输物资');
-  if (city.food < ration + food) return fail(`粮草不足（行军需要 ${ration}）`);
-  if (city.gold < gold) return fail('金钱不足');
-  if (city.reserve < reserve) return fail('预备兵不足');
-  city.food -= ration + food;
-  city.gold -= gold;
-  city.reserve -= reserve;
+  if (hostile && (food || reserve)) return fail('出征部队不能携带运输物资');
+  const free = infRes(s, faction);
+  if (!free && city.food < ration + food) return fail(`粮草不足（行军需要 ${ration}）`);
+  if (!free && city.reserve < reserve) return fail('预备兵不足');
+  if (!free) { city.food -= ration + food; city.reserve -= reserve; }
   const army: ArmyState = {
     id: s.nextArmyId++, faction, generals: [...genIds], path, seg: 0, t: 0, kind: hostile ? 'attack' : 'move',
-    cargo: { gold, food, reserve }, origin: fromCity, engaged: false, noBattleUntil: s.absDay + 2,
+    cargo: { gold: 0, food, reserve }, origin: fromCity, engaged: false, noBattleUntil: s.absDay + 2,
   };
   s.armies.push(army);
   for (const g of gens) {
@@ -95,6 +94,101 @@ export function dispatchArmy(
     if (city.governor === g.id) city.governor = -1;
   }
   return { ok: true, msg: `${gens[0]!.name}率军出发，目标${cityDef(target).name}。`, army };
+}
+
+// ---------- 运输（不派武将，路上有时间，可能被截获） ----------
+export const CONVOY_SPEED = 12; // 每日里程
+export const CONVOY_INTERCEPT_DIST = 55;
+export const CONVOY_INTERCEPT_P = 0.5; // 敌军在近旁时每日被截获的概率
+
+/** 运输路线：必须完全经过己方城池 */
+export function transportPath(s: GameState, faction: number, from: number, to: number): number[] | null {
+  return shortestPath(from, to, (id) => s.cities[id]!.owner !== faction);
+}
+export function pathLength(path: number[]): number {
+  let d = 0;
+  for (let i = 0; i + 1 < path.length; i++) d += roadLength(path[i]!, path[i + 1]!);
+  return d;
+}
+export const convoyDays = (path: number[]): number => Math.max(1, Math.ceil(pathLength(path) / CONVOY_SPEED));
+/** 沿途是否经过与敌城相邻的城池（风险较高） */
+export function pathRisk(s: GameState, faction: number, path: number[]): boolean {
+  return path.some((id) => NEIGHBORS[id]!.some((n) => s.cities[n]!.owner !== faction && isHostile(s, faction, s.cities[n]!.owner)));
+}
+
+/** 运输队（或部队）距终点还需约几日 */
+export function remainingDays(a: ArmyState): number {
+  let d = 0;
+  for (let i = a.seg; i + 1 < a.path.length; i++) d += (i === a.seg ? 1 - a.t : 1) * roadLength(a.path[i]!, a.path[i + 1]!);
+  return Math.max(1, Math.ceil(d / (a.kind === 'transport' ? CONVOY_SPEED : 14)));
+}
+
+export function cmdTransport(s: GameState, fromId: number, toId: number, cargo: { food?: number; reserve?: number }): CmdResult & { army?: ArmyState } {
+  const from = s.cities[fromId];
+  const to = s.cities[toId];
+  if (!from || !to) return fail('城池不存在');
+  if (fromId === toId) return fail('目的地与出发地相同');
+  if (from.owner < 0 || from.owner !== to.owner) return fail('只能在己方城池之间运输');
+  const faction = from.owner;
+  const food = Math.max(0, Math.floor(cargo.food ?? 0));
+  const reserve = Math.max(0, Math.floor(cargo.reserve ?? 0));
+  if (food + reserve <= 0) return fail('请填写要运送的粮草或预备兵数量');
+  const free = infRes(s, faction);
+  if (!free && from.food < food) return fail('粮草不足');
+  if (!free && from.reserve < reserve) return fail('预备兵不足');
+  const path = transportPath(s, faction, fromId, toId);
+  if (!path) return fail('两城之间没有一条完全经过己方城池的道路');
+  if (!free) { from.food -= food; from.reserve -= reserve; }
+  const army: ArmyState = {
+    id: s.nextArmyId++, faction, generals: [], path, seg: 0, t: 0, kind: 'transport',
+    cargo: { gold: 0, food, reserve }, origin: fromId, engaged: false, noBattleUntil: 0,
+  };
+  s.armies.push(army);
+  const days = convoyDays(path);
+  return { ok: true, msg: `运输队自${cityDef(fromId).name}启程，约 ${days} 日后抵达${cityDef(toId).name}${pathRisk(s, faction, path) ? '（沿途靠近敌境，可能被截获）' : ''}。`, army };
+}
+
+/** 运输队每日行进：先判被截获，再走路；目的地失守则改道就近己方城池 */
+function stepConvoy(s: GameState, a: ArmyState, rng: ReturnType<typeof rngOf>): void {
+  const pos = armyPos(a);
+  for (const e of s.armies) {
+    if (e.kind === 'transport' || e.faction === a.faction || e.engaged || !e.generals.length || !isHostile(s, a.faction, e.faction)) continue;
+    const q = armyPos(e);
+    if (Math.hypot(q.x - pos.x, q.y - pos.y) < CONVOY_INTERCEPT_DIST && rng.chance(CONVOY_INTERCEPT_P)) { convoySeized(s, a, e.faction, q.x, q.y); return; }
+  }
+  const dest = a.path[a.path.length - 1]!;
+  if (s.cities[dest]!.owner !== a.faction) {
+    retreatArmy(s, a);
+    if (s.armies.includes(a)) { a.kind = 'transport'; a.noBattleUntil = 0; }
+    else addLog(s, `${FACTIONS[a.faction]!.name}的运输队失去目的地，无处可归，物资散尽。`, 'bad', a.faction);
+    return;
+  }
+  let remaining = CONVOY_SPEED;
+  let guard = 0;
+  while (remaining > 0 && guard++ < 8) {
+    if (a.seg >= a.path.length - 1) { enterCity(s, a, a.path[a.path.length - 1]!); return; }
+    const L = roadLength(a.path[a.seg]!, a.path[a.seg + 1]!);
+    const need = (1 - a.t) * L;
+    if (remaining < need) { a.t += remaining / L; return; }
+    remaining -= need;
+    a.seg++;
+    a.t = 0;
+    const node = a.path[a.seg]!;
+    const owner = s.cities[node]!.owner;
+    if (owner !== a.faction) { // 途中的城已易主：连人带货落入对方手中
+      if (owner >= 0 && isHostile(s, a.faction, owner)) { s.cities[node]!.food += Math.round(a.cargo.food * 0.5); addLog(s, `${FACTIONS[a.faction]!.name}的运输队误入${cityDef(node).name}，被${FACTIONS[owner]!.name}扣下。`, 'bad', a.faction, node); removeArmy(s, a); return; }
+      retreatArmy(s, a); if (s.armies.includes(a)) a.kind = 'transport'; return;
+    }
+    if (a.seg >= a.path.length - 1) { enterCity(s, a, node); return; }
+  }
+}
+
+function convoySeized(s: GameState, a: ArmyState, by: number, x: number, y: number): void {
+  const mine = ownerCities(s, by).sort((p, q) => Math.hypot(CITIES[p.id]!.x - x, CITIES[p.id]!.y - y) - Math.hypot(CITIES[q.id]!.x - x, CITIES[q.id]!.y - y))[0];
+  const food = Math.round(a.cargo.food * 0.5);
+  if (mine) mine.food += food;
+  addLog(s, `${FACTIONS[a.faction]!.name}运往${cityDef(a.path[a.path.length - 1]!).name}的运输队（粮 ${a.cargo.food}、兵 ${a.cargo.reserve}）被${FACTIONS[by]!.name}截获，对方缴得粮草 ${food}。`, a.faction === s.player ? 'bad' : by === s.player ? 'good' : 'war', by);
+  removeArmy(s, a);
 }
 
 /** 掉头返回最近的己方城池 */
@@ -156,9 +250,9 @@ function enterCity(s: GameState, a: ArmyState, cityId: number): void {
     g.loc = cityId;
     // 兵力超过上限的部分回补预备
   }
-  c.gold += a.cargo.gold; c.food += a.cargo.food; c.reserve += a.cargo.reserve;
-  if (a.cargo.gold || a.cargo.food || a.cargo.reserve) {
-    s.deliveries.push({ faction: a.faction, city: cityId, gold: a.cargo.gold, food: a.cargo.food, reserve: a.cargo.reserve, abs: s.absDay, army: a.id });
+  c.food += a.cargo.food; c.reserve += a.cargo.reserve;
+  if (a.cargo.food || a.cargo.reserve) {
+    s.deliveries.push({ faction: a.faction, city: cityId, gold: 0, food: a.cargo.food, reserve: a.cargo.reserve, abs: s.absDay, army: a.id });
     if (s.deliveries.length > 300) s.deliveries.splice(0, s.deliveries.length - 300);
   }
   if (c.governor < 0) {
@@ -171,8 +265,10 @@ function enterCity(s: GameState, a: ArmyState, cityId: number): void {
 // ---------- 每日推进 ----------
 export function stepArmies(s: GameState): PendingBattle[] {
   const pending: PendingBattle[] = [];
+  const crng = s.armies.some((a) => a.kind === 'transport') ? rngOf(s) : null;
   for (const a of [...s.armies]) {
     if (a.engaged || !s.armies.includes(a)) continue;
+    if (a.kind === 'transport') { stepConvoy(s, a, crng!); continue; }
     if (a.seg >= a.path.length - 1) {
       // 已处于路径终点（例如撤退到原地）：入城或原地遣散
       const at = a.path[a.path.length - 1]!;
@@ -211,8 +307,9 @@ export function stepArmies(s: GameState): PendingBattle[] {
       break;
     }
   }
+  if (crng) saveRng(s, crng);
   // 野外遭遇
-  const list = s.armies.filter((a) => !a.engaged);
+  const list = s.armies.filter((a) => !a.engaged && a.kind !== 'transport');
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
       const A = list[i]!;
@@ -340,6 +437,7 @@ export function buildSetup(s: GameState, pb: PendingBattle): BattleSetup {
   const sideB = { faction: facB, generals: bgB, player: facB === s.player };
   const sides: [typeof sideA, typeof sideB] = swap ? [sideB, sideA] : [sideA, sideB];
   const setup: BattleSetup = { seed, kind, terrain, sides, title, look: battleLook(seed, terrain, CITIES[place]!.region, s.month) };
+  if (sandboxOf(s)?.infMp) setup.freeSkills = true;
   if (kind === 'siege') setup.siege = { defenderSide: swap ? 0 : 1, wall, cityName };
   return setup;
 }
@@ -399,14 +497,14 @@ export function applyBattleResult(s: GameState, pb: PendingBattle, setup: Battle
   for (const gr of res.generals) {
     if (sideOf(gr.id) === winSide || gr.id < 0) continue;
     const g = s.generals[gr.id]!;
-    if (gr.state === 'down' && rng.chance(0.8)) captured.push(g);
+    if (gr.state === 'down' && rng.chance(0.8) && !noLoss(s, g.faction)) captured.push(g);
   }
   // 战利品
   const winLoot = Math.max(0, lootBase);
   out.push(`${setup.title}：${FACTIONS[winFac]!.name}获胜（${res.reason === 'timeout' ? '对峙超时' : res.reason === 'retreat' ? '敌军撤退' : '歼灭'}），我方损兵 ${Math.round(res.lost[0])}，敌方损兵 ${Math.round(res.lost[1])}。`);
   if (healed > 0) out.push(`${FACTIONS[winFac]!.name}收治伤兵 ${healed} 人。`);
   const lootCity = s.cities[captorCity]!;
-  if (lootCity.owner === winFac) { lootCity.gold += winLoot; lootCity.food += Math.round(winLoot * 1.5); }
+  if (lootCity.owner === winFac) { s.factions[winFac]!.treasury += winLoot; lootCity.food += Math.round(winLoot * 1.5); }
   // 城池或部队处理
   const winArmy = setup.sides[winSide].faction === A?.faction ? A : B;
   const loseArmy = winArmy === A ? B : A;
@@ -465,9 +563,11 @@ export function captureCity(s: GameState, cityId: number, a: ArmyState): void {
       else g.captor = newOwner;
     }
   }
+  // 国库结算（须在易主前）：守方按该城份额损失，攻方得一半，其余散失
+  const settle = settleCityLoss(s, cityId, newOwner);
   c.owner = newOwner;
+  c.remit = []; c.hist = []; c.mode = 'self'; // 新占之城从占领当月起重新累计上缴
   c.reserve = Math.floor(c.reserve * 0.2);
-  c.gold = Math.round(c.gold * 0.6);
   c.food = Math.round(c.food * 0.6);
   c.loyalty = 35;
   c.wall = Math.round(c.wall * 0.75);
@@ -481,6 +581,7 @@ export function captureCity(s: GameState, cityId: number, a: ArmyState): void {
   enterCity(s, a, cityId);
   s.factions[old]!.hostility[newOwner] = (s.factions[old]!.hostility[newOwner] ?? 0) + 1;
   addLog(s, `${FACTIONS[newOwner]!.name}占领了${cityDef(cityId).name}。`, 'war', newOwner, cityId);
+  if (settle.total > 0 || settle.last) addLog(s, lossLine(FACTIONS[old]!.name, FACTIONS[newOwner]!.name, settle), 'war', newOwner, cityId);
   checkFactions(s);
 }
 

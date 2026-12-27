@@ -7,6 +7,7 @@ import { ITEMS } from '../data/items';
 import { gainExp } from './generals';
 import { Rng } from './rng';
 import { joinFaction } from './economy';
+import { infRes } from './sandbox';
 
 function fmt(text: string, c: CityState | null, f: number): string {
   return text.replace('{city}', c ? CITIES[c.id]!.name : '某地').replace('{faction}', f >= 0 ? FACTIONS[f]!.name : '各方');
@@ -19,7 +20,8 @@ export function applyEffects(s: GameState, effs: Effect[], c: CityState | null, 
       case 'gold': case 'food': case 'pop': case 'reserve': case 'farm': case 'commerce': case 'wall': {
         if (!c) break;
         const v = rng.int(e.v[0], e.v[1]);
-        (c as any)[e.k] = Math.max(0, Math.round((c as any)[e.k] + v));
+        if (e.k === 'gold') { const fs = s.factions[c.owner]; if (fs && !(v < 0 && infRes(s, c.owner))) fs.treasury = Math.max(0, Math.round(fs.treasury + v)); } // 金钱进出国库
+        else (c as any)[e.k] = Math.max(0, Math.round((c as any)[e.k] + v));
         notes.push(`${{ gold: '金钱', food: '粮草', pop: '人口', reserve: '预备兵', farm: '农业', commerce: '商业', wall: '城防' }[e.k]}${v >= 0 ? '+' : ''}${v}`);
         break;
       }

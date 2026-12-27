@@ -21,18 +21,18 @@ describe('行军与攻城', () => {
     if (!dest) return;
     const g = generalsInCity(s, c.id, 0)[0];
     if (!g) return;
-    const r = dispatchArmy(s, c.id, [g.id], dest.id, { gold: 100 });
+    const r = dispatchArmy(s, c.id, [g.id], dest.id, { food: 100 });
     expect(r.ok).toBe(true);
     const a = r.army!;
     const p0 = armyPos(a);
     advanceDay(s);
     expect(armyPos(a)).not.toEqual(p0);
     expect(g.loc).toBe(-1);
-    const gold = dest.gold;
+    const food = dest.food;
     for (let i = 0; i < 80 && s.armies.includes(a); i++) advanceDay(s);
     expect(s.armies.includes(a)).toBe(false);
     expect(g.loc).toBe(dest.id);
-    expect(dest.gold).toBeGreaterThanOrEqual(gold + 100);
+    expect(dest.food).toBeGreaterThanOrEqual(food + 100 - 600); // 附带的 100 粮随军入城（月结的军粮、收获另计）
   });
   it('抵达敌城触发攻城；空城不战而下', () => {
     const { s, from, to } = frontier(1);

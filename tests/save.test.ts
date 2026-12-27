@@ -46,9 +46,9 @@ describe('存档', () => {
     const t = (mut: (e: any) => void) => { const e = JSON.parse(JSON.stringify(env)); mut(e); return deserialize(JSON.stringify(e)); };
     expect(t((e) => { e.state.cities.pop(); }).ok).toBe(false);
     expect(t((e) => { delete e.state.generals; }).ok).toBe(false);
-    expect(t((e) => { e.state.cities[3].gold = null; }).ok).toBe(false);
+    expect(t((e) => { e.state.cities[3].food = null; }).ok).toBe(false);
     expect(t((e) => { e.state.generals[5].troops = 'abc'; }).ok).toBe(false);
-    expect(t((e) => { e.state.cities[3].gold += 1; }).ok).toBe(false); // 校验和不符
+    expect(t((e) => { e.state.cities[3].food += 1; }).ok).toBe(false); // 校验和不符
     const hi = t((e) => { e.version = SAVE_VERSION + 1; });
     expect(hi.ok).toBe(false);
     if (!hi.ok) expect(hi.error).toContain('版本');

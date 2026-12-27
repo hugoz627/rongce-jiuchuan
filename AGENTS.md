@@ -18,12 +18,13 @@
 | `npx tsx scripts/story-sim.ts` | 主线模拟：`SEEDS=1,2,3 F=0,3 SC=0,1 DIFF=easy` |
 | `npx tsx scripts/battle-lab.ts <目录> [名单]` | 不进游戏直接拍战场图、测帧率（`FPS=1`） |
 | `npm run sim` | 全 AI 模拟：`SEEDS=1,2,3 SC=0,1,2 YEARS=40 VERBOSE=1 npm run sim` |
+| `KIND=casual\|delegate\|expert DIFF=normal SC=0,1 SEEDS=1,2,3 MONTHS=60 npx tsx scripts/econ-curve.ts out.json` | 经济对照：同一开局下，玩家（少量操作 / 全部委任 / 熟练操作）与各 AI 势力逐月的城池、兵力、城防、收入；`npx tsx scripts/econ-report.ts a.json b.json …` 汇总成对比表 |
 
 Node 20.11 兼容：依赖已固定在 vite5 / vitest2 / playwright1.57 / eslint9，不要升级到要求 Node ≥20.19 的版本。
 
 ## 目录结构
 ```
-src/core/   纯逻辑，禁止引用 DOM：rng, types, world, economy, generals, politics, campaign, battle, battleAI, ai, events, lore, quests, save, game
+src/core/   纯逻辑，禁止引用 DOM：rng, types, world, economy, treasury（国库与城破结算）, generals, politics, campaign（含运输队）, battle, battleAI, ai（含太守委任）, events, lore, quests, sandbox（体验模式）, direct（直接体验）, save, game
 src/data/   内容数据：units, formations, skills, items, generals, map, factions, scenarios, events, lore（人物设定）, portraits（立绘设计）, quests（任务与剧情总表）；story/ 十势力主线，people/ 人物设定与关系网
 src/ui/     DOM + Canvas：app, screens, panels, story（对话与任务界面）, mapview, terrain, battleview, battlebg（战场景致与城墙）, sprites, portrait, portrait-assets（图片立绘）, portrait-render（代码画像）, audio, help, settings, dom
 tests/      Vitest（含 sim.test.ts 无界面模拟）
@@ -36,6 +37,7 @@ docs/       design.md（设计文档）、art.md（美术规范）、report.md�
 - 所有随机必须走 `Rng`（`src/core/rng.ts`），状态保存在 `GameState.rngState`；core 内不得使用 `Math.random`/`Date.now`。
 - 状态 `GameState` 必须是纯 JSON 数据；新增字段需考虑存档版本（`SAVE_VERSION`）与 `validateState`。
 - 内容（武将、城池、技能、宝物、事件、兵种、阵形）只放在 `src/data`，逻辑放在 `src/core`。
+- 金钱是全国通用的国库（`FactionState.treasury`），没有“城池金钱”；粮草与预备兵按城存放。花钱一律走 `economy.ts` 的命令（或 `sandbox.ts` 的 `hasRes/spendRes`），城破结算只走 `treasury.ts` 的 `settleCityLoss`，保证守恒。
 - UI 只通过 `AppApi` 与 core 交互；战斗界面只读取 `Battle` 对象并下达指令。
 - 修改战斗或 AI 数值后，请跑 `npm test` 与 `SEEDS=1,2,3 npm run sim` 对照统计。
 
