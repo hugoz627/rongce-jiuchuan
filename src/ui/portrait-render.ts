@@ -3,6 +3,7 @@
  * 母版尺寸 320×400；光源在左上，面部有明暗分面，布料与甲胄有质感，整体低饱和。
  */
 import { Rng } from '../core/rng';
+import { plat } from './platform';
 import type { PortraitDesign, HairColor } from '../data/portraits';
 
 export const PW = 320;
@@ -786,7 +787,7 @@ function shadeFace(g: CanvasRenderingContext2D, d: PortraitDesign, path: Path2D,
   const x0 = Math.floor(f.cx - f.wl - 8); const x1 = Math.ceil(f.cx + f.wr + 8);
   const y0 = Math.floor(f.top - 6); const y1 = Math.ceil(f.chinY + 16);
   const w = x1 - x0; const h = y1 - y0;
-  const mask = document.createElement('canvas'); mask.width = w; mask.height = h;
+  const mask = plat.createCanvas(w, h);
   const mg = mask.getContext('2d')!;
   mg.translate(-x0, -y0); mg.fillStyle = '#fff'; mg.fill(path);
   const md = mg.getImageData(0, 0, w, h);
@@ -846,7 +847,7 @@ function shadeFace(g: CanvasRenderingContext2D, d: PortraitDesign, path: Path2D,
       out.data[o + 3] = a;
     }
   }
-  const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
+  const tmp = plat.createCanvas(w, h);
   tmp.getContext('2d')!.putImageData(out, 0, 0);
   g.drawImage(tmp, x0, y0);
 }

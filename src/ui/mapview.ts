@@ -6,6 +6,7 @@ import { buildTerrain } from './terrain';
 import { armyPos, armyTroops } from '../core/campaign';
 import { generalsInCity } from '../core/world';
 import { questTargets } from '../core/quests';
+import { plat } from './platform';
 
 export class MapView {
   canvas: HTMLCanvasElement;
@@ -29,10 +30,15 @@ export class MapView {
   private drag: { sx: number; sy: number; cx: number; cy: number; moved: boolean } | null = null;
   tooltip: HTMLElement | null = null;
   frame = 0;
+  /** 手指点选半径（屏幕像素）；网页版为 0，沿用原判定 */
+  touchRadius = 0;
+  /** 城名、兵力等文字的放大系数（手机上放大） */
+  labelScale = 1;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, input = true) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    if (!input) return;
     canvas.addEventListener('mousedown', (e) => this.down(e));
     window.addEventListener('mousemove', (e) => this.move(e));
     window.addEventListener('mouseup', (e) => this.up(e));
@@ -54,6 +60,12 @@ export class MapView {
     this.h = Math.max(100, r.height);
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
+    this.clampCam();
+  }
+
+  /** 小游戏版：由外部给定视口尺寸（逻辑像素）与像素比 */
+  setViewport(w: number, h: number, dpr: number): void {
+    this.w = Math.max(100, w); this.h = Math.max(100, h); this.dpr = dpr;
     this.clampCam();
   }
 
@@ -96,7 +108,8 @@ export class MapView {
   cityAt(sx: number, sy: number): number {
     const p = this.toWorld(sx, sy);
     let best = -1;
-    let bd = (30 / Math.min(1, this.cam.zoom + 0.3)) ** 2;
+    const r = Math.max(30 / Math.min(1, this.cam.zoom + 0.3), this.touchRadius / this.cam.zoom);
+    let bd = r ** 2;
     for (const c of CITIES) {
       const d = (c.x - p.x) ** 2 + (c.y - p.y) ** 2;
       if (d < bd) { bd = d; best = c.id; }
@@ -109,7 +122,8 @@ export class MapView {
     const p = this.toWorld(sx, sy);
     for (const a of s.armies) {
       const q = armyPos(a);
-      if ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 < (18 / Math.min(1, this.cam.zoom + 0.4)) ** 2) return a.id;
+      const r = Math.max(18 / Math.min(1, this.cam.zoom + 0.4), (this.touchRadius * 0.8) / this.cam.zoom);
+      if ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 < r ** 2) return a.id;
     }
     return -1;
   }
@@ -185,8 +199,7 @@ export class MapView {
     const sc = 0.08;
     const W = Math.round(WORLD_W * sc);
     const H = Math.round(WORLD_H * sc);
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
+    const c = plat.createCanvas(W, H);
     const g = c.getContext('2d')!;
     const img = g.createImageData(W, H);
     const cols = FACTIONS.map((f) => { const n = parseInt(f.color.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; });
@@ -211,12 +224,17 @@ export class MapView {
     }
     g.putImageData(img, 0, 0);
     // 放大并模糊，得到柔和的势力范围边界
-    const big = document.createElement('canvas');
-    big.width = Math.round(WORLD_W * 0.25); big.height = Math.round(WORLD_H * 0.25);
+    const big = plat.createCanvas(Math.round(WORLD_W * 0.25), Math.round(WORLD_H * 0.25));
     const bg = big.getContext('2d')!;
-    bg.filter = 'blur(5px)';
     bg.imageSmoothingEnabled = true;
-    bg.drawImage(c, 0, 0, big.width, big.height);
+    if (plat.canFilter) { bg.filter = 'blur(5px)'; bg.drawImage(c, 0, 0, big.width, big.height); } else {
+      // 没有 ctx.filter 的平台：逐级放大，双线性插值得到柔和边界
+      let src: HTMLCanvasElement = c;
+      for (const k of [0.13, 0.25]) {
+        const dst = k === 0.25 ? big : plat.createCanvas(Math.round(WORLD_W * k), Math.round(WORLD_H * k));
+        const dg = dst.getContext('2d')!; dg.imageSmoothingEnabled = true; dg.drawImage(src, 0, 0, dst.width, dst.height); src = dst;
+      }
+    }
     this.territory = big;
   }
 
@@ -299,7 +317,7 @@ export class MapView {
       const p = this.toScreen(ct.x, ct.y);
       if (p.x < -60 || p.y < -40 || p.x > this.w + 60 || p.y > this.h + 40) continue;
       const c = s.cities[ct.id]!;
-      const size = Math.max(11, Math.min(15, 11 + z * 3));
+      const size = Math.round(Math.max(11, Math.min(15, 11 + z * 3)) * this.labelScale);
       g.font = `bold ${size}px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif`;
       const off = (ct.size === 'L' ? 30 : ct.size === 'M' ? 26 : 22) * z + 8;
       g.lineWidth = 4; g.strokeStyle = 'rgba(10,12,18,0.9)'; g.strokeText(ct.name, p.x, p.y + off);
@@ -314,7 +332,7 @@ export class MapView {
     for (const a of s.armies) {
       const q = armyPos(a);
       const p = this.toScreen(q.x, q.y);
-      g.font = 'bold 11px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+      g.font = `bold ${Math.round(11 * this.labelScale)}px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif`;
       const t = a.kind === 'transport' ? `粮${Math.round(a.cargo.food)}` : String(Math.round(armyTroops(s, a)));
       g.lineWidth = 3; g.strokeStyle = 'rgba(8,10,14,0.95)'; g.strokeText(t, p.x, p.y - 20 * Math.min(1.2, z + 0.3));
       g.fillStyle = '#fff'; g.fillText(t, p.x, p.y - 20 * Math.min(1.2, z + 0.3));

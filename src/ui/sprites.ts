@@ -3,6 +3,7 @@
  * 体型按真实比例（约七头身），以两段式骨架摆姿势：站、行、戒备、攻击、受击、倒下、溃逃。
  * 坐标约定：脚下为原点，向上为负；一名士兵身高约 46 单位；默认朝右。
  */
+import { plat } from './platform';
 export interface SpriteDims { W: number; H: number; FOOT: number }
 export const SOLDIER_DIMS: SpriteDims = { W: 116, H: 96, FOOT: 80 };
 export const HERO_DIMS: SpriteDims = { W: 184, H: 168, FOOT: 140 };
@@ -419,13 +420,13 @@ export function sprite(unit: number, color: string, pose: Pose, dir: 1 | -1, her
   const hit = cache.get(key);
   if (hit) return hit;
   const D = hero ? HERO_DIMS : SOLDIER_DIMS;
-  const c = document.createElement('canvas'); c.width = Math.ceil(D.W * res); c.height = Math.ceil(D.H * res);
+  const c = plat.createCanvas(Math.ceil(D.W * res), Math.ceil(D.H * res));
   const g = c.getContext('2d', { willReadFrequently: true })!; g.scale(res, res); g.translate(D.W / 2, D.FOOT); if (dir < 0) g.scale(-1, 1);
   draw(g, unit, color, pose, hero, dir, v);
   // 裁边：贴图面积约为原先的六分之一
   const W = c.width; const H = c.height; const d = g.getImageData(0, 0, W, H).data; let x0 = W; let y0 = H; let x1 = 0; let y1 = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3]! > 3) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  const o = document.createElement('canvas'); o.width = Math.max(1, x1 - x0 + 1); o.height = Math.max(1, y1 - y0 + 1); o.getContext('2d')!.drawImage(c, -x0, -y0);
+  const o = plat.createCanvas(Math.max(1, x1 - x0 + 1), Math.max(1, y1 - y0 + 1)); o.getContext('2d')!.drawImage(c, -x0, -y0);
   const f = { c: o, x: x0 - (D.W / 2) * res, y: y0 - D.FOOT * res };
   cache.set(key, f);
   return f;
