@@ -45,7 +45,7 @@ for (const dev of Object.keys(DEVICES) as DeviceName[]) {
       await touch('touchEnd', []);
       await frame(page);
       const c1 = await cam();
-      expect(c1.x).toBeGreaterThan(c0.x + 100); expect(c1.y).toBeLessThan(c0.y - 20); // 向左下拖，镜头向右上
+      expect(c1.x).toBeGreaterThan(c0.x + 100); expect(c1.y).toBeLessThanOrEqual(c0.y); // 向左下拖，镜头向右上（纵向可能已到地图边缘）
       await touch('touchStart', [[360, 200], [440, 200]]);
       for (let i = 1; i <= 6; i++) await touch('touchMove', [[360 - i * 12, 200], [440 + i * 12, 200]]);
       await touch('touchEnd', []);
@@ -78,7 +78,10 @@ for (const dev of Object.keys(DEVICES) as DeviceName[]) {
       await waitLayer(page, 'battle-result');
       await tapLabel(page, '确定');
       await waitNoLayer(page, 'battle-result');
-      await skipScenes(page); // 战后可能触发剧情
+      // 战后可能还有排队的遭遇战与剧情：快速结算掉直到回到大地图
+      for (let i = 0; i < 8 && (await layerIds(page)).length > 1; i++) {
+        if ((await layerIds(page)).includes('battle-prompt')) { await tapLabel(page, '快速结算'); await waitLayer(page, 'battle-result'); await tapLabel(page, '确定'); await waitNoLayer(page, 'battle-result'); } else await skipScenes(page);
+      }
       expect(await layerIds(page)).toEqual(['game']);
       expect(await page.evaluate(() => (window as any).__mini.battleStats)).toMatchObject({ units: expect.any(Number) });
       expect(errs).toEqual([]);

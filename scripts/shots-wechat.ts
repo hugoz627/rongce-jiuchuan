@@ -3,14 +3,15 @@
  *  用法：npx tsx scripts/shots-wechat.ts [阶段：1|2|all]   BASE=http://localhost:4174 */
 import { chromium, Page } from '@playwright/test';
 import fs from 'node:fs';
-import { DEVICES, DeviceName, layerIds, miniUrl, stageBattle, tapAt, tapLabel, tapMark, waitLayer, waitNoLayer, hasLabel } from '../e2e-wechat/helpers';
+import { DEVICES, DeviceName, layerIds, miniUrl, stageBattle, startMini, tapAt, tapLabel, tapMark, waitLayer, waitNoLayer, hasLabel } from '../e2e-wechat/helpers';
 
 const BASE = process.env.BASE ?? 'http://localhost:4174';
 const OUT = 'docs/shots/wechat';
 fs.mkdirSync(OUT, { recursive: true });
 const stage = process.argv[2] ?? 'all';
+const only = (process.env.DEVS ?? 'iphone14,iphoneSE,android').split(',');
 
-const KEEP_SMALL = /-(02-newgame|05-map|07-expedition|09-battle-early|11-battle-fight)$/;
+const KEEP_SMALL = /-(02-newgame|05-map|07-expedition|09-battle-early|11-battle-fight|10-city-overview|11-city-domestic|20-general)$/;
 async function shot(page: Page, name: string): Promise<void> {
   if (!name.startsWith('iphone14') && !KEEP_SMALL.test(name)) return;
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
@@ -37,6 +38,7 @@ async function stage1(dev: DeviceName, tag: string): Promise<void> {
     await waitLayer(page, 'title'); await page.waitForTimeout(1200);
     await shot(page, `${tag}-01-title`);
     await tapLabel(page, '新的征程'); await waitLayer(page, 'newgame');
+    await page.waitForFunction(() => (window as any).__mini.portraits.packReady, null, { timeout: 15000 }); await page.waitForTimeout(500);
     await tapMark(page, 'faction-1'); await shot(page, `${tag}-02-newgame`);
     await tapLabel(page, '踏上征程'); await waitLayer(page, 'coach'); await page.waitForTimeout(300);
     if (dev === 'iphone14') await shot(page, `${tag}-03-tutorial`);
@@ -51,8 +53,12 @@ async function stage1(dev: DeviceName, tag: string): Promise<void> {
     await page.waitForTimeout(600);
     await shot(page, `${tag}-05-map`);
     // 选一座敌城
-    const enemy = await page.evaluate(() => { const R = (window as any).__rongce; const s = R.app.state; const h = R.app.homeCity(); let best = -1; let bd = 1e9; for (const c of s.cities) { if (c.owner === s.player) continue; const p = R.campaign.planPath(s, s.player, h, c.id); const d = p ? p.length : 99; if (d < bd) { bd = d; best = c.id; } } R.app.mapView.selectedCity = best; R.app.mapView.centerOn(best); return best; });
+    const enemy = await page.evaluate(() => { const R = (window as any).__rongce; const s = R.app.state; const h = R.app.homeCity(); let best = -1; let bd = 1e9; for (const c of s.cities) { if (c.owner === s.player) continue; const p = R.campaign.planPath(s, s.player, h, c.id); const d = p ? p.length : 99; if (d < bd) { bd = d; best = c.id; } } R.app.mapView.centerOn(best); R.app.mapView.cam.zoom = 0.9; R.app.mapView.clampCam(); const m = R.app.mapView; m.selectedCity = -1; return best; });
     await page.waitForTimeout(300);
+    // 真实点按：城靠近画面下缘时，镜头应自动把它移到信息卡上方
+    await page.evaluate((id) => { const R = (window as any).__rongce; const m = R.app.mapView; const c = R.app.state.cities[id]; void c; m.cam.y += 70; m.clampCam(); }, enemy);
+    await page.waitForTimeout(250);
+    await tapMark(page, `city-${enemy}`); await page.waitForTimeout(900);
     await shot(page, `${tag}-06-map-enemy-${enemy}`);
     if (dev === 'iphone14') {
       await tapLabel(page, '菜单'); await waitLayer(page, 'menu'); await shot(page, `${tag}-06b-menu`);
@@ -101,10 +107,53 @@ async function stage1(dev: DeviceName, tag: string): Promise<void> {
 }
 
 if (stage === '1' || stage === 'all') {
-  await stage1('iphone14', 'iphone14-844x390');
-  await stage1('iphoneSE', 'small-667x375');
-  await stage1('android', 'tall-932x430');
-
-
+  if (only.includes('iphone14')) await stage1('iphone14', 'iphone14-844x390');
+  if (only.includes('iphoneSE')) await stage1('iphoneSE', 'small-667x375');
+  if (only.includes('android')) await stage1('android', 'tall-932x430');
 }
 void hasLabel; void tapMark;
+
+// ---------------- 第二段：内政、武将、任务、势力等 ----------------
+async function stage2(dev: DeviceName, tag: string): Promise<void> {
+  await withDevice(dev, async (page) => {
+    await startMini(page, dev, { faction: 2, query: '&overlay=1' });
+    await page.waitForFunction(() => (window as any).__mini.portraits.packReady, null, { timeout: 15000 });
+    await page.evaluate(() => (window as any).__mini.openCurrentCity());
+    await waitLayer(page, 'city'); await page.waitForTimeout(500);
+    const tabs: Array<[string, string]> = [['概览', '10-city-overview'], ['内政', '11-city-domestic'], ['武将', '12-city-generals'], ['运输', '13-city-transport'], ['出征', '14-city-expedition'], ['设施', '15-city-facilities'], ['人才', '16-city-talent'], ['委任', '17-city-delegate']];
+    for (const [label, name] of tabs) {
+      if (dev !== 'iphone14' && label !== '概览' && label !== '内政') continue;
+      await tapLabel(page, label); await page.waitForTimeout(350); await shot(page, `${tag}-${name}`);
+    }
+    if (dev === 'iphone14') {
+      await tapLabel(page, '内政'); await tapLabel(page, '开发农业'); await tapLabel(page, '派遣'); await page.waitForTimeout(400); await shot(page, `${tag}-11b-city-domestic-after`);
+    }
+    await page.evaluate(() => { const a = (window as any).__mini; a.openGeneral(a.state.factions[a.state.player].ruler); });
+    await page.waitForTimeout(700); await page.evaluate(() => { (window as any).__mini.ui.toasts = []; (window as any).__mini.ui.invalidate(); }); await shot(page, `${tag}-20-general`);
+    if (dev === 'iphone14') { await tapLabel(page, '生平关系'); await page.waitForTimeout(400); await shot(page, `${tag}-21-general-lore`); }
+    await page.evaluate(() => { const a = (window as any).__mini; a.ui.layers.length = 1; a.ui.invalidate(); });
+    if (dev !== 'iphone14') return;
+    const pages: Array<[string, string, string]> = [['武将', 'genlist', '22-generals'], ['任务', 'quests', '23-quests'], ['势力', 'factions', '24-factions'], ['战报', 'log', '25-log'], ['体验模式', 'sandbox', '26-sandbox'], ['直接体验', 'direct', '27-direct']];
+    for (const [label, layer, name] of pages) {
+      await tapLabel(page, '菜单'); await tapLabel(page, label); await waitLayer(page, layer); await page.waitForTimeout(400); await shot(page, `${tag}-${name}`);
+      if (layer === 'direct') { await tapLabel(page, '直接进剧情'); await page.waitForTimeout(400); await shot(page, `${tag}-27b-direct-story`); }
+      await tapLabel(page, '‹ 返回'); await waitNoLayer(page, layer);
+    }
+    // 敌城情报
+    const enemy = await page.evaluate(() => { const R = (window as any).__rongce; const s = R.app.state; for (const c of s.cities) if (c.owner !== s.player) return c.id; return -1; });
+    await page.evaluate((id) => (window as any).__mini.openCityInfo(id), enemy); await waitLayer(page, 'cityinfo'); await page.waitForTimeout(400); await shot(page, `${tag}-28-city-info`);
+    await page.evaluate(() => { (window as any).__mini.ui.layers.length = 1; (window as any).__mini.ui.invalidate(); });
+    // 存档页（有存档时）
+    await tapLabel(page, '菜单'); await tapLabel(page, '存档'); await waitLayer(page, 'saves'); await tapLabel(page, '保存'); await page.waitForTimeout(400); await shot(page, `${tag}-29-saves-with-data`);
+    await page.evaluate(() => { (window as any).__mini.ui.layers.length = 1; (window as any).__mini.ui.invalidate(); });
+    // 提醒与结局：结局页
+    await page.evaluate(() => { (window as any).__mini.ui.toasts = []; });
+    await page.evaluate(() => { const a = (window as any).__mini; a.state.ending = { kind: 'victory', text: '九川归一，诸侯俯首。史官提笔，写下这一年的末尾。' }; a.ended = true; a.showEnding(); });
+    await page.waitForTimeout(400); await shot(page, `${tag}-30-ending`);
+  });
+}
+if (stage === '2' || stage === 'all') {
+  if (only.includes('iphone14')) await stage2('iphone14', 'iphone14-844x390');
+  if (only.includes('iphoneSE')) await stage2('iphoneSE', 'small-667x375');
+  if (only.includes('android')) await stage2('android', 'tall-932x430');
+}

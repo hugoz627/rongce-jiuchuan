@@ -27,7 +27,19 @@ export abstract class BattleStage {
   g!: CanvasRenderingContext2D;
   sc = 1;
   ys = 1;
+  /** 屏幕上的战场原点（= 世界原点 baseFx0 - 镜头偏移 cam） */
   fx0 = 0;
+  /** 可横向卷动的战场（小游戏）：zoom 为相对“整幅入屏”的放大倍数；网页版不用 */
+  scrollable = false;
+  zoom = 1;
+  baseFx0 = 0;
+  cam = 0;
+  camMax = 0;
+  bgW = 0;
+  /** 画面顶部被 HUD 占用的高度：名牌与气泡不得越过 */
+  topClamp = 12;
+  /** 脚下加敌我色环（手机上敌我难分时用） */
+  sideRing = false;
   fy0 = 0;
   W = 1280;
   H = 664;
@@ -73,8 +85,16 @@ export abstract class BattleStage {
     this.onCanvasResized();
     const siege = this.battle.setup.siege;
     this.shear = siege ? (siege.defenderSide === 1 ? 0.92 : -0.92) : 0;
-    this.sc = Math.min(this.W / FIELD_W, (this.H * 0.66) / FIELD_H);
-    this.fx0 = (this.W - FIELD_W * this.sc) / 2;
+    const fit = Math.min(this.W / FIELD_W, (this.H * 0.66) / FIELD_H);
+    this.sc = fit * (this.scrollable ? this.zoom : 1);
+    if (this.scrollable) {
+      const pad = (Math.abs(this.shear) * (FIELD_H / 2) + 60) * this.sc;
+      const worldPx = FIELD_W * this.sc + 2 * pad;
+      this.bgW = Math.max(this.W, worldPx);
+      this.baseFx0 = worldPx <= this.W ? (this.W - worldPx) / 2 + pad : pad;
+      this.camMax = Math.max(0, this.bgW - this.W);
+    } else { this.bgW = this.W; this.baseFx0 = (this.W - FIELD_W * this.sc) / 2; this.camMax = 0; }
+    this.setCam(this.cam);
     this.fy0 = this.H * (siege ? this.topFrac[1] : this.topFrac[0]);
     this.ys = Math.max(0.5, Math.min(this.sc * 1.25, (this.H - this.fy0 - this.hudBottom) / FIELD_H));
     this.buildBg();
@@ -124,6 +144,18 @@ export abstract class BattleStage {
   look(): BattleLook { return this.battle.setup.look ?? { scenery: this.battle.setup.terrain, weather: 'clear', light: 'day' }; }
   /** 战场坐标 → 屏幕坐标（近大远小；攻城时随纵深斜移） */
   X(x: number, y: number): number { return this.fx0 + x * this.sc + (y - FIELD_H / 2) * this.shear * this.sc; }
+  /** 世界像素横坐标（不含镜头偏移）：背景层、尸体层用 */
+  Xw(x: number, y: number): number { return this.baseFx0 + x * this.sc + (y - FIELD_H / 2) * this.shear * this.sc; }
+  setCam(c: number): void { this.cam = Math.max(0, Math.min(this.camMax, c)); this.fx0 = this.baseFx0 - this.cam; }
+  /** 镜头跟随两军交锋处（dt 为真实秒数） */
+  followAction(dt: number): void {
+    if (!this.scrollable || this.camMax <= 0) return;
+    let sx = 0; let n = 0;
+    for (const side of [0, 1] as const) for (const e of this.battle.alive[side]) if (!e.isSummon) { sx += e.x; n++; }
+    if (!n) return;
+    const target = this.baseFx0 + (sx / n) * this.sc - this.W / 2;
+    this.setCam(this.cam + (Math.max(0, Math.min(this.camMax, target)) - this.cam) * Math.min(1, dt * 2.5));
+  }
   Y(y: number): number { return this.fy0 + y * this.ys; }
 
   mySide(): 0 | 1 {
@@ -132,25 +164,25 @@ export abstract class BattleStage {
 
   // ---------- 背景 ----------
   layer(): [HTMLCanvasElement, CanvasRenderingContext2D] {
-    const c = plat.createCanvas(this.canvas.width, this.canvas.height);
+    const c = plat.createCanvas(Math.round(this.bgW * this.dpr), this.canvas.height);
     const g = c.getContext('2d')!; g.scale(this.dpr, this.dpr);
     return [c, g];
   }
-  wallGeo(): WallGeo {
+  wallGeo(world = false): WallGeo {
     const gate = this.battle.gate!; const side = this.battle.setup.siege!.defenderSide === 1 ? 1 : -1;
     const h = 92 * this.sc;
-    return { P: (y, dx = 0, up = 0) => [this.X(gate.x + dx, y), this.Y(y) - up], h, walk: 26, side, y0: -34, y1: FIELD_H + 34, gateY: gate.y, k: this.sc, color: FACTIONS[this.battle.setup.sides[this.battle.setup.siege!.defenderSide].faction]!.color, snow: this.look().scenery === 'snow' ? 1 : 0 };
+    return { P: (y, dx = 0, up = 0) => [world ? this.Xw(gate.x + dx, y) : this.X(gate.x + dx, y), this.Y(y) - up], h, walk: 26, side, y0: -34, y1: FIELD_H + 34, gateY: gate.y, k: this.sc, color: FACTIONS[this.battle.setup.sides[this.battle.setup.siege!.defenderSide].faction]!.color, snow: this.look().scenery === 'snow' ? 1 : 0 };
   }
   buildBg(): void {
     this.warmQ = null;
     const [c, g] = this.layer();
     const gate = this.battle.gate; const siege = this.battle.setup.siege;
-    paintBackdrop(g, { W: this.W, H: this.H, horizon: this.fy0 - (this.look().scenery === 'river' ? 74 : 44), top: this.fy0 - 14, bottom: this.Y(FIELD_H), look: this.look(), seed: (this.battle.setup.seed % 9973) + 3, sc: this.sc },
-      siege && gate ? { side: siege.defenderSide === 1 ? 1 : -1, x: (py) => this.X(gate.x, (py - this.fy0) / this.ys) } : null);
+    paintBackdrop(g, { W: this.bgW, H: this.H, horizon: this.fy0 - (this.look().scenery === 'river' ? 74 : 44), top: this.fy0 - 14, bottom: this.Y(FIELD_H), look: this.look(), seed: (this.battle.setup.seed % 9973) + 3, sc: this.sc },
+      siege && gate ? { side: siege.defenderSide === 1 ? 1 : -1, x: (py) => this.Xw(gate.x, (py - this.fy0) / this.ys) } : null);
     this.bg = c; this.corpses = 0;
     this.wallBack = this.wallFront = null;
     if (siege && gate) {
-      const w = this.wallGeo();
+      const w = this.wallGeo(true);
       const [b, gb] = this.layer(); paintWallBack(gb, w); this.wallBack = b;
       const [fr, gf] = this.layer(); paintWallFront(gf, w); this.wallFront = fr;
     }
@@ -187,7 +219,7 @@ export abstract class BattleStage {
     const b = this.battle;
     g.setTransform(1, 0, 0, 1, 0, 0);
     this.layCorpses();
-    if (this.bg) g.drawImage(this.bg, 0, 0);
+    if (this.bg) g.drawImage(this.bg, Math.round(-this.cam * this.dpr), 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const q = this.quality;
     const list: Ent[] = [];
@@ -196,7 +228,7 @@ export abstract class BattleStage {
     for (const e of b.alive[1]) list.push(e);
     list.sort((p, r) => p.y - r.y);
     const my = this.mySide();
-    const labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number }> = [];
+    const labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number; side?: number }> = [];
     const gate = b.gate;
     if (!gate) { for (const e of list) this.drawEnt(g, e, alpha, my, q, labels, 0); }
     else {
@@ -208,7 +240,7 @@ export abstract class BattleStage {
         if (e.side === def && d >= 0 && d < 30 && (UNITS[e.unit]!.ranged)) top.push(e); else if (d > 0) inside.push(e); else outside.push(e);
       }
       for (const e of inside) this.drawEnt(g, e, alpha, my, q, labels, 0);
-      const blit = (c: HTMLCanvasElement | null) => { if (!c) return; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c, 0, 0); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); };
+      const blit = (c: HTMLCanvasElement | null) => { if (!c) return; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c, Math.round(-this.cam * this.dpr), 0); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); };
       blit(this.wallBack);
       for (const e of top) this.drawEnt(g, e, alpha, my, q, labels, geo.h);
       blit(this.wallFront);
@@ -222,7 +254,7 @@ export abstract class BattleStage {
     if (q !== 'low' && lk.weather !== 'clear' && lk.weather !== 'cloudy') paintWeather(g, this.W, this.Y(FIELD_H) + 40, lk, plat.now() / 1000, q === 'high' ? 1 : 0.6);
     // 武将名牌：按 y 排序后逐个避让，保证互不重叠
     labels.sort((p, r) => p.y - r.y);
-    const placed: Array<{ x: number; y: number; w: number }> = [];
+    const placed: Array<{ x: number; y: number; w: number; side?: number }> = [];
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const l of labels) {
       let ly = l.y;
@@ -231,10 +263,10 @@ export abstract class BattleStage {
         if (!hit) break;
         ly = hit.y - 16;
       }
-      ly = Math.max(12, ly);
+      ly = Math.max(this.topClamp, ly);
       placed.push({ x: l.x, y: ly, w: l.w });
       g.fillStyle = 'rgba(12,14,20,0.72)'; rrect(g, l.x - l.w / 2, ly - 8, l.w, 16, 4); g.fill();
-      g.strokeStyle = l.sel ? '#ffe28a' : 'rgba(217,180,91,0.55)'; g.lineWidth = 1; g.stroke();
+      g.strokeStyle = l.sel ? '#ffe28a' : this.sideRing ? (l.side === my ? '#59b0ff' : '#ff6a58') : 'rgba(217,180,91,0.55)'; g.lineWidth = this.sideRing ? 1.6 : 1; g.stroke();
       g.fillStyle = l.sel ? '#ffe28a' : '#f4efe0'; g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
       g.fillText(l.text, l.x, ly + 0.5);
     }
@@ -243,7 +275,7 @@ export abstract class BattleStage {
     const bd = 1 / 60;
     for (const bb of this.bubbles) bb.t += this.paused ? 0 : bd * Math.max(1, this.speed);
     this.bubbles = this.bubbles.filter((bb) => bb.t < bb.dur);
-    const bplaced: Array<{ x: number; y: number; w: number }> = [];
+    const bplaced: Array<{ x: number; y: number; w: number; side?: number }> = [];
     for (const bb of this.bubbles) {
       const grp = b.groups[bb.gi]!;
       const lab = placed.find((_, i) => labels[i] && labels[i]!.text === grp.gen.name);
@@ -252,8 +284,9 @@ export abstract class BattleStage {
       g.font = '14px "KaiTi","STKaiti","Noto Serif CJK SC","Microsoft YaHei",serif';
       const txt = '「' + bb.text + '」';
       const w = g.measureText(txt).width + 18;
-      let by = lab.y - 30;
+      let by = Math.max(this.topClamp + 16, lab.y - 30);
       for (let k = 0; k < 8; k++) { const hit = bplaced.find((p) => Math.abs(p.x - lab.x) < (p.w + w) / 2 && Math.abs(p.y - by) < 26); if (!hit) break; by = hit.y - 28; }
+      by = Math.max(by, this.topClamp + 16);
       bplaced.push({ x: lab.x, y: by, w });
       const a = Math.min(1, (bb.dur - bb.t) * 2, bb.t * 6);
       g.globalAlpha = a;
@@ -277,7 +310,7 @@ export abstract class BattleStage {
   /** 自适应画质：以真实帧间隔为准，持续低于约 57 帧就降一级像素倍率（2 → 1.5 → 1） */
   adapt(dt: number): void {
     this.shown += dt;
-    if (this.dpr <= 1 || this.shown < 1 || this.hiddenNow()) return;
+    if (this.dpr <= 1 || this.shown < 2 || (this.warmQ && this.warmQ.length > 0) || this.hiddenNow()) return;
     this.slowT = Math.max(0, this.slowT + (dt > 0.0205 ? dt : -dt * 0.22));
     if (this.slowT < 0.45) return;
     BattleStage.maxDpr = this.dpr > 1.5 ? 1.5 : 1; this.slowT = 0; this.shown = 0.2; this.resize();
@@ -305,7 +338,7 @@ export abstract class BattleStage {
       this.corpses++;
       const g = this.bg.getContext('2d')!; const gate = this.battle.gate;
       if (gate && Math.abs(e.x - gate.x) < 30 && UNITS[e.unit]!.ranged && e.side !== gate.attSide) continue;
-      g.save(); g.globalAlpha = 0.82; g.fillStyle = 'rgba(52,22,16,0.22)'; const x = this.X(e.x, e.y); const y = this.Y(e.y);
+      g.save(); g.globalAlpha = 0.82; g.fillStyle = 'rgba(52,22,16,0.22)'; const x = this.Xw(e.x, e.y); const y = this.Y(e.y);
       g.beginPath(); g.ellipse(x, y + 1, 9 * this.sc, 2.6 * this.sc, 0, 0, 7); g.fill();
       this.blitSprite(g, e, { kind: 'fall', frame: 2 }, x, y); g.restore();
     }
@@ -329,12 +362,13 @@ export abstract class BattleStage {
     if (moving) return { kind: 'walk', frame: Math.floor((anim * (e.isHero ? 8 : 9) + (e.fighting ? e.anim : (e.sx * 0.05))) % 6) };
     return { kind: 'idle', frame: Math.floor(anim * 0.9 + e.id * 0.37) % 2 };
   }
-  drawEnt(g: CanvasRenderingContext2D, e: Ent, alpha: number, my: number, q: string, labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number }>, lift: number): void {
+  drawEnt(g: CanvasRenderingContext2D, e: Ent, alpha: number, my: number, q: string, labels: Array<{ x: number; y: number; text: string; sel: boolean; w: number; side?: number }>, lift: number): void {
     const gp = this.battle.groups[e.gi]!; const moving = Math.abs(e.x - e.px) + Math.abs(e.y - e.py) > 0.12;
     const ix = e.px + (e.x - e.px) * alpha; const iy = e.py + (e.y - e.py) * alpha; const x = this.X(ix, iy); const y = this.Y(iy) - lift;
     const cav = UNITS[e.unit]!.cavalry || (e.isHero && this.lookOf(gp).mounted);
     if (moving && cav && q !== 'low' && !e.dead) { const k = (this.battle.time * 2.2 + e.id * 0.31) % 1; g.fillStyle = `rgba(196,180,146,${0.24 * (1 - k)})`; g.beginPath(); g.ellipse(x - e.face * (16 + k * 20) * this.sc, y - (2 + k * 7) * this.sc, (6 + k * 11) * this.sc, (3 + k * 5) * this.sc, 0, 0, 7); g.fill(); }
     if (e.isHero && gp.idx === this.selected && !e.dead) { g.strokeStyle = 'rgba(255,226,138,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y + 1, 26 * this.sc, 8 * this.sc, 0, 0, 7); g.stroke(); }
+    if (this.sideRing && !e.dead) { const rx = (e.isHero ? 15 : 8) * this.sc; g.fillStyle = e.side === my ? 'rgba(90,180,255,0.45)' : 'rgba(255,92,70,0.45)'; g.beginPath(); g.ellipse(x, y + 1, rx, rx * 0.38, 0, 0, 7); g.fill(); if (e.isHero) { g.strokeStyle = e.side === my ? '#59b0ff' : '#ff6a58'; g.lineWidth = 1.6; g.stroke(); } }
     if (e.stun > 0) g.globalAlpha = 0.78;
     const u = this.blitSprite(g, e, this.poseOf(e, moving), x, y); g.globalAlpha = 1;
     if (e.dead) return;
@@ -345,7 +379,7 @@ export abstract class BattleStage {
     if (e.isHero) {
       const topY = y - (this.lookOf(gp).mounted ? 140 : 107) * u; const bw = 46;
       g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - bw / 2 - 1, y + 5, bw + 2, 6); g.fillStyle = e.side === my ? '#6ed08a' : '#e46a5e'; g.fillRect(x - bw / 2, y + 6, bw * Math.max(0, e.hp / e.maxHp), 4);
-      g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif'; labels.push({ x, y: Math.max(14, topY - 6), text: gp.gen.name, sel: gp.idx === this.selected, w: g.measureText(gp.gen.name).width + 8 });
+      g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif'; labels.push({ x, y: Math.max(this.topClamp + 2, topY - 6), side: e.side, text: gp.gen.name, sel: gp.idx === this.selected, w: g.measureText(gp.gen.name).width + 8 });
     }
     if (e.dotT > 0 && q !== 'low') { g.fillStyle = 'rgba(150,220,90,0.8)'; g.fillRect(x - 1, y - 24 * u, 2, 2); }
   }

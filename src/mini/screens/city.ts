@@ -195,7 +195,7 @@ function domestic(app: MiniApp, f: Flow, city: CityState, cmd: string, setCmd: (
       r.text('② 点武将右侧“派遣”', { size: 13, color: C.dim, gapAfter: 2 });
       if (!gens.length) r.dim('城中没有武将。');
       for (const g of gens) {
-        genRow(app, r, g, `${UNITS[g.unit]!.name} ${g.troops} · 武${effWu(s, g)} 智${effZhi(s, g)} · ${g.acted ? '已行动' : '待命'}`, (rc) => {
+        genRow(app, r, g, `${UNITS[g.unit]!.name} ${g.troops}兵 · ${g.acted ? "已行动" : "待命"}`, (rc) => {
           ui.button({ x: rc.x + rc.w - 84, y: rc.y + 9, w: 76, h: 40 }, '派遣', () => run(g), { primary: true, disabled: g.acted, size: 15 });
         }, null);
       }
@@ -250,7 +250,7 @@ function transportTab(app: MiniApp, f: Flow, city: CityState): void {
     (b) => b.stepper(`预备兵（本城 ${resTxt(s, city.owner, city.reserve)}）`, t.reserve, 0, Math.floor(city.reserve), 10, (v) => { t.reserve = v; }, { fmt: (v) => fmt(v) }),
   ]);
   const path = transportPath(s, s.player, city.id, t.dest);
-  f.text(path ? `路线：${path.map((p) => CITIES[p]!.name).join(' → ')} ｜ 约 ${convoyDays(path)} 日${pathRisk(s, s.player, path) ? ' ｜ ⚠ 沿途靠近敌境：敌军在近旁时运输队可能被截获（粮草被夺、预备兵散失）' : ' ｜ 沿途安全'}` : '两城之间没有一条完全经过己方城池的道路，无法运输。', { size: 13, color: path && pathRisk(s, s.player, path) ? C.bad : C.dim });
+  f.text(path ? `路线：${path.map((p) => CITIES[p]!.name).join(' → ')} ｜ 约 ${convoyDays(path)} 日${pathRisk(s, s.player, path) ? ' ｜ 注意：沿途靠近敌境：敌军在近旁时运输队可能被截获（粮草被夺、预备兵散失）' : ' ｜ 沿途安全'}` : '两城之间没有一条完全经过己方城池的道路，无法运输。', { size: 13, color: path && pathRisk(s, s.player, path) ? C.bad : C.dim });
   f.btn('启程', () => {
     const r = cmdTransport(s, city.id, t.dest, { food: t.food, reserve: t.reserve });
     app.toast(r.msg, !r.ok); app.sfx(r.ok ? 'move' : 'err'); app.refresh();
@@ -279,7 +279,7 @@ function facilitiesTab(app: MiniApp, f: Flow, city: CityState, say: (r: CmdResul
   f.card((c) => {
     for (const u of UNITS) {
       const ok = city.fac.barracks >= (u.req.barracks ?? 0) && city.fac.stable >= (u.req.stable ?? 0) && city.fac.forge >= (u.req.forge ?? 0) && city.fac.academy >= (u.req.academy ?? 0);
-      c.text(`${u.glyph} ${u.name}${u.req.lv ? `（将领Lv${u.req.lv}）` : ''}${ok ? '' : '  🔒 设施未达'}　${u.desc}`, { size: 13, color: ok ? '#9ee0b0' : '#7a7a80', gapAfter: 3 });
+      c.text(`${u.glyph} ${u.name}${u.req.lv ? `（将领Lv${u.req.lv}）` : ''}${ok ? '' : '  （设施未达）'}　${u.desc}`, { size: 13, color: ok ? '#9ee0b0' : '#7a7a80', gapAfter: 3 });
     }
   }, { pad: 8 });
 }
@@ -339,7 +339,7 @@ function delegateTab(app: MiniApp, f: Flow, city: CityState, say: (r: CmdResult)
     f.row(58, (r) => {
       ui.text(n, r.x + 14, r.y + 20, { size: 17, bold: true, color: city.mode === k ? C.gold : C.text });
       ui.text(ui.ellipsize(d, r.w - 40, 13), r.x + 14, r.y + 42, { size: 13, color: C.dim });
-      if (city.mode === k) ui.text('✔', r.x + r.w - 20, r.y + 29, { size: 20, color: C.gold, align: 'center' });
+      if (city.mode === k) ui.check(r.x + r.w - 20, r.y + 29, 11, C.gold);
     }, () => say(cmdSetMode(s, city.id, k)), { sel: city.mode === k });
   }
   f.section('批量与国库保底');

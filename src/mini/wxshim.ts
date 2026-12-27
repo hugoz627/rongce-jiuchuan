@@ -116,6 +116,7 @@ export function installWxShim(): WxLog {
     vibrateShort: () => { log.vibrate++; },
     setKeepScreenOn: () => {},
   };
+  if (q.get('nofile') === '1') { delete (wx as any).shareFileMessage; delete (wx as any).chooseMessageFile; }
   (window as any).wx = wx;
 
   // 画布铺满窗口；可选：叠加刘海、安全区与胶囊按钮的示意框（仅截图用）

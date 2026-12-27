@@ -70,15 +70,21 @@ export class ExpeditionForm {
     }
     f.section(`城中武将（${gens.length}）`);
     if (!gens.length) f.dim('城中没有可出动的武将。');
-    for (const g of gens) {
+    // 横屏两列：一屏能看到更多武将
+    const cell = (g: (typeof gens)[number]) => (c: Flow) => {
       const on = this.picked.has(g.id);
-      f.row(60, (r) => {
-        app.portraits.draw(ui.g, g.id, r.x + 8, r.y + 7, 46, { color: FACTIONS[g.faction]?.color });
-        ui.text(`${g.name}  Lv${g.lv}`, r.x + 64, r.y + 19, { size: 16, bold: true });
-        ui.text(`${UNITS[g.unit]!.name} ${fmt(g.troops)}/${fmt(troopCap(s, g))} · 武${effWu(s, g)} 智${effZhi(s, g)}`, r.x + 64, r.y + 42, { size: 13, color: C.dim });
-        ui.box({ x: r.x + r.w - 44, y: r.y + 16, w: 28, h: 28 }, on ? C.primary : '#1b2030', on ? C.gold : C.btnLine, 6);
-        if (on) ui.text('✔', r.x + r.w - 30, r.y + 31, { size: 18, color: C.gold, align: 'center' });
+      c.row(58, (r) => {
+        app.portraits.draw(ui.g, g.id, r.x + 6, r.y + 6, 46, { color: FACTIONS[g.faction]?.color });
+        ui.text(`${g.name}  Lv${g.lv}`, r.x + 60, r.y + 18, { size: 15, bold: true });
+        ui.text(`${UNITS[g.unit]!.name} ${fmt(g.troops)}/${fmt(troopCap(s, g))}`, r.x + 60, r.y + 37, { size: 12, color: C.dim });
+        ui.text(`武${effWu(s, g)} 智${effZhi(s, g)}`, r.x + 60, r.y + 51, { size: 11, color: C.dim });
+        ui.box({ x: r.x + r.w - 34, y: r.y + 15, w: 26, h: 26 }, on ? C.primary : '#1b2030', on ? C.gold : C.btnLine, 6);
+        if (on) ui.check(r.x + r.w - 21, r.y + 28, 9, C.gold);
       }, () => { if (on) this.picked.delete(g.id); else if (this.picked.size >= 7) app.toast('每支部队最多 7 名武将', true); else this.picked.add(g.id); }, { sel: on });
+    };
+    for (let i = 0; i < gens.length; i += 2) {
+      const pair = gens.slice(i, i + 2);
+      f.cols([1, 1], pair.length === 2 ? [cell(pair[0]!), cell(pair[1]!)] : [cell(pair[0]!), () => {}], 8);
     }
   }
 }

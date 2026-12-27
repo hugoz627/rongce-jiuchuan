@@ -1,0 +1,69 @@
+{
+  "env": {
+    "browser": "Chromium headless (swiftshader 软件光栅)",
+    "viewport": "844×390",
+    "note": "桌面 CPU，非真机"
+  },
+  "rows": [
+    {
+      "quality": "low",
+      "cpuThrottle": "1x",
+      "fps": 60,
+      "p95": 17,
+      "max": 17,
+      "units": 373,
+      "costMs": 8.45,
+      "dpr": 1
+    },
+    {
+      "quality": "low",
+      "cpuThrottle": "4x",
+      "fps": 57.4,
+      "p95": 17,
+      "max": 250,
+      "units": 374,
+      "costMs": 10.29,
+      "dpr": 1
+    },
+    {
+      "quality": "medium",
+      "cpuThrottle": "1x",
+      "fps": 56.6,
+      "p95": 17,
+      "max": 50,
+      "units": 405,
+      "costMs": 10.62,
+      "dpr": 1.5
+    },
+    {
+      "quality": "medium",
+      "cpuThrottle": "4x",
+      "fps": 54.9,
+      "p95": 17,
+      "max": 250,
+      "units": 370,
+      "costMs": 27,
+      "dpr": 1.5
+    },
+    {
+      "quality": "high",
+      "cpuThrottle": "1x",
+      "fps": 31.2,
+      "p95": 67,
+      "max": 417,
+      "units": 373,
+      "costMs": 12.79,
+      "dpr": 1
+    },
+    {
+      "quality": "high",
+      "cpuThrottle": "4x",
+      "fps": 36.2,
+      "p95": 50,
+      "max": 267,
+      "units": 372,
+      "costMs": 14.88,
+      "dpr": 1
+    }
+  ]
+}

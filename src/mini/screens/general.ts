@@ -55,12 +55,16 @@ function attrTab(app: MiniApp, f: Flow, gid: number, res: (r: CmdResult) => void
   const fac = g.faction >= 0 ? FACTIONS[g.faction] : null;
   const b = itemBonus(s, g);
   const u = UNITS[g.unit]!;
-  f.cols([2, 3], [
+  f.cols([5, 6], [
     (a) => {
-      a.row(Math.round((a.w * 4) / 3) + 4, (r) => { app.portraits.draw(ui.g, g.id, r.x + 2, r.y + 2, r.w - 4, { full: true, color: fac?.color ?? '#666', round: 8 }); }, undefined, { fill: null });
+      a.row(136, (r) => {
+        app.portraits.draw(ui.g, g.id, r.x + 2, r.y + 2, 96, { full: true, color: fac?.color ?? '#666', round: 8 });
+        ui.text(g.name, r.x + 108, r.y + 22, { size: 20, bold: true, color: C.gold });
+        ui.text(`Lv ${g.lv}`, r.x + 108, r.y + 50, { size: 16, bold: true });
+        ui.text(fac ? fac.name : g.status === 'free' ? '在野' : g.status === 'captive' ? '俘虏' : g.status === 'dead' ? '已故' : '未知', r.x + 108, r.y + 76, { size: 14, color: fac?.color ?? C.dim });
+        ui.text(`年龄 ${g.age}`, r.x + 108, r.y + 100, { size: 13, color: C.dim });
+      }, undefined, { fill: null });
       a.card((c) => {
-        c.text(`${g.name}　Lv ${g.lv}`, { size: 17, bold: true, color: C.gold, gapAfter: 2 });
-        c.text(`${fac ? fac.name : g.status === 'free' ? '在野' : g.status === 'captive' ? '俘虏' : g.status === 'dead' ? '已故' : '未知'} · 年龄 ${g.age}`, { size: 13, color: C.dim });
         c.text(`经验 ${g.exp} / ${expNeed(g.lv)}`, { size: 12, color: C.dim, gapAfter: 2 });
         c.bar(g.exp / expNeed(g.lv), '#c9a54a', 6);
         c.stat('武力', effWu(s, g), 130, '#e0705a'); c.stat('智力', effZhi(s, g), 130, '#6aa8ff'); c.stat('体力', effMaxHp(s, g), 250, C.good); c.stat('技力', effMaxMp(s, g), 250, '#8a7aff'); c.stat('忠诚', g.loyalty, 100, '#e0a060');
@@ -121,7 +125,7 @@ function attrTab(app: MiniApp, f: Flow, gid: number, res: (r: CmdResult) => void
         }
       }, { pad: 8 });
       if ((canEdit && city) || (sandboxOf(s) && mine)) {
-        f.btns([
+        c.btns([
           ...(sandboxOf(s) && mine ? [{ label: g.lv >= MAX_LEVEL ? '已满级' : '一键满级', tap: () => res(cmdMaxLevel(s, g.id)), o: { primary: true, disabled: g.lv >= MAX_LEVEL } }] : []),
           ...(canEdit && city ? [{ label: '任命为太守', tap: () => res(cmdGovernor(s, city.id, g.id)) }, { label: `赏金 ${COST.reward}`, tap: () => res(cmdReward(s, city.id, g.id, { gold: COST.reward })) }] : []),
         ], { h: 42 });

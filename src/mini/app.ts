@@ -66,7 +66,7 @@ export class MiniApp {
   idleBanner = false;
   mapFrameDay = -1;
   /** 测试与性能记录用：最近一次战斗的统计 */
-  battleStats: { fps: number; units: number } | null = null;
+  battleStats: { fps: number; units: number; costMs: number; dpr: number } | null = null;
 
   /** 创建并启动。touch 回调要在 Env 之前绑定，所以 Ui 在 Env 之后补接。 */
   static boot(): MiniApp {
@@ -102,6 +102,8 @@ export class MiniApp {
     const origStart = this.ui.touchStart.bind(this.ui);
     this.ui.touchStart = (a, b) => { unlock(); origStart(a, b); };
     this.showTitle();
+    // 立绘分包在标题页就开始后台加载（首屏不依赖它），到选势力页时多半已就绪；没就绪的画占位，加载完会自动重绘
+    setTimeout(() => void this.portraits.loadPack(), 300);
     this.last = performance.now();
     const loop = (t: number) => { this.loop(t); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);

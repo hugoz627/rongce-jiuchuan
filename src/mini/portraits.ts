@@ -13,6 +13,7 @@ export class PortraitStore {
   private cache = new Map<number, Entry>();
   packReady = false;
   packFailed = false;
+  private packLoading = false;
   private loading = 0;
   private tick = 0;
   onChange: () => void = () => {};
@@ -20,7 +21,10 @@ export class PortraitStore {
 
   /** 进入游戏后再拉分包；失败则整局都用代码画像 */
   async loadPack(): Promise<void> {
+    if (this.packReady || this.packLoading) return;
+    this.packLoading = true;
     const ok = await this.env.loadSubpackage('portraits');
+    this.packLoading = false;
     this.packReady = ok; this.packFailed = !ok;
     this.onChange();
   }
@@ -48,6 +52,12 @@ export class PortraitStore {
     for (let i = 0; i < arr.length && this.cache.size > MAX_CACHED; i++) this.cache.delete(arr[i]![0]);
   }
 
+  /** 没有图片可用时才画代码画像：分包加载失败、该人物没有图、或这张图解码失败。分包还在加载时先画占位，加载完成后会重绘。 */
+  private useCode(id: number, e: Entry | null): boolean {
+    if (!portraitUrl(id) || this.packFailed) return true;
+    return !!e && e.state === 'fail';
+  }
+
   /** 画头像（方形）或全幅半身像（3:4）。返回是否用了图片 */
   draw(g: CanvasRenderingContext2D, id: number, x: number, y: number, size: number, o: { full?: boolean; color?: string; dim?: boolean; round?: number } = {}): boolean {
     const w = size; const h = o.full ? Math.round((size * 4) / 3) : size;
@@ -61,7 +71,7 @@ export class PortraitStore {
       if (o.full) g.drawImage(im, 0, 0, iw, ih, x, y, w, h);
       else { const r = avatarRect(iw, ih, cropOf(id)); g.drawImage(im, r.x, r.y, r.s, r.s, x, y, w, h); }
       usedImg = true;
-    } else if (!e || e.state === 'fail') {
+    } else if (this.useCode(id, e)) {
       const m = portraitMaster(id);
       if (o.full) g.drawImage(m, (PW - PH * 0.75) / 2, 0, PH * 0.75, PH, x, y, w, h);
       else g.drawImage(m, 14, 6, 292, 292, x, y, w, h);

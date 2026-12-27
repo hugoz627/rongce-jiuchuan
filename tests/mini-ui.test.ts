@@ -76,6 +76,21 @@ describe('小游戏界面工具包', () => {
     expect(st.y).toBeLessThanOrEqual(st.max);
   });
 
+  it('滚动区里被可视区下缘截断一半的行与按钮仍会绘制并响应（回归：曾因“先占位再判屏外”被整行跳过）', () => {
+    const ui = mk(); const drawn: number[] = [];
+    ui.frame(16); ui.hits = [];
+    ui.scroll('s2', { x: 0, y: 0, w: 300, h: 200 }, (f) => {
+      for (let i = 0; i < 6; i++) f.row(60, (r) => { drawn.push(Math.round(r.y)); }, () => {});
+      f.btn('底部按钮', () => {});
+    });
+    expect(drawn.length).toBeGreaterThanOrEqual(4); // 行 0..3：第 4 行（y=198）刚好露出一条边，也要画
+    expect(ui.hits.some((h) => h.key.endsWith('|row') && h.r.y > 150)).toBe(true);
+    const tall: number[] = [];
+    ui.hits = [];
+    ui.scroll('s3', { x: 0, y: 0, w: 300, h: 200 }, (f) => { f.row(400, (r) => { tall.push(r.h); }, undefined, { fill: null }); });
+    expect(tall).toEqual([400]); // 比可视区还高的一整块，从顶部开始可见，必须绘制
+  });
+
   it('长按触发 long 而不触发 tap；双指张合调用 pinch', () => {
     const ui = mk(); const log: string[] = [];
     ui.frame(0);

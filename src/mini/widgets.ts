@@ -129,7 +129,7 @@ export function pickLayer<T>(id: string, title: string, items: PickItem<T>[], cu
           f.row(50, (rr) => {
             ui.text(ui.ellipsize(it.label, rr.w - 60, 16), rr.x + 12, rr.y + (it.sub ? 17 : 25), { size: 16, bold: true, color: it.disabled ? '#6b7283' : it.color ?? C.text });
             if (it.sub) ui.text(ui.ellipsize(it.sub, rr.w - 60, 12), rr.x + 12, rr.y + 36, { size: 12, color: C.dim });
-            if (it.value === cur) ui.text('✔', rr.x + rr.w - 20, rr.y + 25, { size: 18, color: C.gold, align: 'center' });
+            if (it.value === cur) ui.check(rr.x + rr.w - 20, rr.y + 25, 10, C.gold);
           }, it.disabled ? undefined : () => { pick(it.value); }, { sel: it.value === cur });
         }
       });

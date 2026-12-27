@@ -1,7 +1,7 @@
 /** 大地图层：地图本身沿用 MapView 绘制，手势与 HUD 为触控重做。 */
 import type { MiniApp } from '../app';
 import { ownerCities, generalsInCity, DIFFICULTY_INFO } from '../../core/world';
-import { armyOf, armyTroops, retreatArmy } from '../../core/campaign';
+import { armyOf, armyPos, armyTroops, retreatArmy } from '../../core/campaign';
 import { idleGenerals } from '../../core/economy';
 import { sandboxOf } from '../../core/sandbox';
 import { isHostile } from '../../core/world';
@@ -21,6 +21,8 @@ const SPEEDS = [1, 2, 4, 8];
 
 export function gameLayer(app: MiniApp): Layer {
   let lastTapCity = -1; let lastTapAt = 0;
+  /** 选中后把目标移到“顶栏与信息卡之间”的空档：平滑追随的镜头目标 */
+  let focus: { x: number; y: number } | null = null;
   return {
     id: 'game', modal: false, opaque: true,
     back: () => { app.openMenu(); return true; },
@@ -28,6 +30,21 @@ export function gameLayer(app: MiniApp): Layer {
       const mv = app.mapView!;
       const s = app.state;
       mv.setViewport(ui.W, ui.H, ui.dpr);
+      const barBottom = ui.area.y + 40;
+      const cardTop = ui.H - ui.safe.b - 116;
+      /** 若 (wx,wy) 现在会落在顶栏、信息卡或右侧按钮下面，就把镜头慢慢挪过去 */
+      const focusOn = (wx: number, wy: number) => {
+        const p = mv.toScreen(wx, wy);
+        const ok = p.x > ui.safe.l + 60 && p.x < ui.W - ui.safe.r - 80 && p.y > barBottom + 30 && p.y < cardTop - 56;
+        if (ok) return;
+        const sx = (ui.safe.l + ui.W - ui.safe.r - 56) / 2; const sy = barBottom + (cardTop - 20 - barBottom) / 2;
+        focus = { x: wx - (sx - ui.W / 2) / mv.cam.zoom, y: wy - (sy - ui.H / 2) / mv.cam.zoom };
+      };
+      if (focus) {
+        mv.cam.x += (focus.x - mv.cam.x) * 0.28; mv.cam.y += (focus.y - mv.cam.y) * 0.28; mv.clampCam();
+        if (Math.abs(focus.x - mv.cam.x) + Math.abs(focus.y - mv.cam.y) < 1.5) focus = null;
+        ui.anim = true; ui.animInterval = 16;
+      }
       mv.render(app.ui.time);
       ui.resetFont();
       const area = ui.area;
@@ -36,17 +53,17 @@ export function gameLayer(app: MiniApp): Layer {
       ui.hot({ x: 0, y: 0, w: ui.W, h: ui.H },
         (x, y) => {
           const a = mv.armyAt(x, y);
-          if (a >= 0) { mv.selectedArmy = a; mv.selectedCity = -1; app.sfx('click'); return; }
+          if (a >= 0) { mv.selectedArmy = a; mv.selectedCity = -1; app.sfx('click'); const ar = armyOf(s, a); if (ar) { const q = armyPos(ar); focusOn(q.x, q.y); } return; }
           const c = mv.cityAt(x, y);
           if (c >= 0) {
             const now = ui.time;
             if (c === lastTapCity && now - lastTapAt < 380 && s.cities[c]!.owner === s.player) { app.openCity(c); lastTapCity = -1; return; }
             lastTapCity = c; lastTapAt = now;
-            mv.selectedCity = c; mv.selectedArmy = -1; app.sfx('click');
+            mv.selectedCity = c; mv.selectedArmy = -1; app.sfx('click'); focusOn(CITIES[c]!.x, CITIES[c]!.y);
           } else { mv.selectedCity = -1; mv.selectedArmy = -1; }
         },
         {
-          drag: (e) => { if (e.phase === 'move') { mv.cam.x -= e.dx / mv.cam.zoom; mv.cam.y -= e.dy / mv.cam.zoom; mv.clampCam(); } },
+          drag: (e) => { if (e.phase === 'start') focus = null; if (e.phase === 'move') { mv.cam.x -= e.dx / mv.cam.zoom; mv.cam.y -= e.dy / mv.cam.zoom; mv.clampCam(); } },
           pinch: (f, cx, cy, dx, dy) => { mv.zoomAt(cx, cy, f); mv.cam.x -= dx / mv.cam.zoom; mv.cam.y -= dy / mv.cam.zoom; mv.clampCam(); },
           long: (x, y) => {
             const a = mv.armyAt(x, y);
@@ -68,7 +85,7 @@ export function gameLayer(app: MiniApp): Layer {
       // ---- 顶栏 ----
       const barH = 40;
       const g = ui.g;
-      g.fillStyle = 'rgba(8,10,16,0.88)'; g.fillRect(0, 0, ui.W, area.y + barH);
+      g.fillStyle = 'rgba(8,10,16,0.97)'; g.fillRect(0, 0, ui.W, area.y + barH);
       g.fillStyle = C.line; g.fillRect(0, area.y + barH, ui.W, 1);
       const my = ownerCities(s, s.player);
       const idle = idleGenerals(s).length;
@@ -103,7 +120,7 @@ export function gameLayer(app: MiniApp): Layer {
       // ---- 左下：速度 ----
       const by = ui.H - ui.safe.b - 48;
       const paused = app.speed === 0;
-      ui.button({ x: area.x, y: by, w: 92, h: 44 }, paused ? '▶ 开始' : '⏸ 暂停', () => app.setSpeed(paused ? app.settings.speed : 0), { primary: paused, size: 16 });
+      ui.button({ x: area.x, y: by, w: 92, h: 44 }, paused ? '开始' : '暂停', () => app.setSpeed(paused ? app.settings.speed : 0), { primary: paused, size: 16 });
       const cur = SPEEDS.indexOf(app.speed);
       ui.button({ x: area.x + 98, y: by, w: 64, h: 44 }, `${app.speed || app.settings.speed}x`, () => { const nxt = SPEEDS[(Math.max(0, cur) + 1) % SPEEDS.length]!; app.settings.speed = nxt as 1 | 2 | 4 | 8; saveSettings(app.settings); app.setSpeed(nxt); }, { size: 17, sub: '速度' });
 
@@ -127,7 +144,7 @@ export function gameLayer(app: MiniApp): Layer {
       }
 
       // 旗帜飘动：暂停时降到约 8 帧，行进时 30 帧
-      ui.anim = true; ui.animInterval = app.speed > 0 ? 33 : 120;
+      ui.anim = true; ui.animInterval = focus ? 16 : app.speed > 0 ? 33 : 120;
 
       // ---- 选中信息卡 ----
       infoCard(app, ui, ui.safe.l + 172);

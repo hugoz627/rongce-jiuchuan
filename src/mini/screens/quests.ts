@@ -38,7 +38,7 @@ export function openQuestPanel(app: MiniApp): void {
             c.text(q.desc, { size: 14, lh: 22 });
             if (wait > 0) c.text(def!.keep ? `到期核验：${wait} 日后` : `条件具备后，最早 ${wait} 日后结算`, { size: 12, color: C.dim });
             for (const v of views) {
-              c.text(`${v.ok ? '✔' : '○'} ${v.text}${v.need > 1 ? `　${Math.min(v.cur, v.need)}/${v.need}` : ''}`, { size: 13, color: v.ok ? C.good : C.dim, gapAfter: 2 });
+              c.text(`${v.ok ? '[完成]' : '[未完]'} ${v.text}${v.need > 1 ? `　${Math.min(v.cur, v.need)}/${v.need}` : ''}`, { size: 13, color: v.ok ? C.good : C.dim, gapAfter: 2 });
               if (v.need > 1) c.bar(Math.min(1, v.cur / Math.max(1, v.need)), v.ok ? C.good : C.goldDim, 5);
             }
             c.text(q.status === 'active' ? `奖励：${rw.reward || '—'}　失败：${rw.penalty || '—'}` : (q.result ?? ''), { size: 12, color: C.dim, lh: 18 });

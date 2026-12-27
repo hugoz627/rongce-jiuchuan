@@ -43,9 +43,10 @@ export async function tapLabel(page: Page, label: string, nth = 0): Promise<void
 }
 export async function tapMark(page: Page, name: string): Promise<void> {
   // 列表里没滚到的项：逐步向下滚动寻找（和手指上滑一样）
-  for (let i = 0; i < 10 && !(await findMark(page, name)); i++) {
-    await page.evaluate(() => { for (const s of (window as any).__mini.ui.scrolls.values()) s.y += 110; (window as any).__mini.ui.invalidate(); });
-    await page.waitForTimeout(120);
+  const tappable = async () => { const p = await findMark(page, name); return !!p && (await page.evaluate((q) => { const h = (window as any).__mini.ui.probe(q.x, q.y); return !!(h && (h.tap || h.drag)); }, p)); };
+  for (let i = 0; i < 14 && !(await tappable()); i++) {
+    await page.evaluate(() => { for (const s of (window as any).__mini.ui.scrolls.values()) s.y += 70; (window as any).__mini.ui.invalidate(); });
+    await page.waitForTimeout(150);
   }
   await expect.poll(async () => !!(await findMark(page, name)), { message: `区域「${name}」应出现`, timeout: 8000 }).toBe(true);
   await tapAt(page, (await findMark(page, name))!);
@@ -58,7 +59,7 @@ export const waitNoLayer = (page: Page, id: string, timeout = 15000) => page.wai
 export const frame = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
 export async function startMini(page: Page, dev: DeviceName = 'iphone14', opts: { faction?: number; scenario?: number; seed?: number; query?: string; tutorial?: boolean } = {}): Promise<void> {
-  await page.addInitScript(({ sd, tut }) => { (window as any).__rongceSeed = sd; if (!tut) localStorage.setItem('wx:rongce.settings', JSON.stringify({ tutorialDone: true })); }, { sd: opts.seed ?? 7, tut: !!opts.tutorial });
+  await page.addInitScript(({ sd, tut }) => { (window as any).__rongceSeed = sd; if (!tut) { const k = 'wx:rongce.settings'; const cur = JSON.parse(localStorage.getItem(k) ?? '{}'); localStorage.setItem(k, JSON.stringify({ ...cur, tutorialDone: true })); } }, { sd: opts.seed ?? 7, tut: !!opts.tutorial });
   await page.goto(miniUrl(dev, opts.query ?? ''));
   await waitLayer(page, 'title');
   await tapLabel(page, '新的征程');

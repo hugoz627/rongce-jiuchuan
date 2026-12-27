@@ -270,6 +270,14 @@ export class Ui {
   keyOf(r: Rect, extra = ''): string { return `${Math.round(r.x)}|${Math.round(r.y)}|${Math.round(r.w)}|${Math.round(r.h)}|${extra}`; }
   isPressed(key: string): boolean { return this.pressKey === key; }
 
+  /** 画一个对勾（不依赖字体里有没有 ✔ 字形） */
+  check(cx: number, cy: number, s: number, color: string): void {
+    if (this.dry) return;
+    const g = this.g;
+    g.strokeStyle = color; g.lineWidth = Math.max(2, s * 0.22); g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(cx - s * 0.55, cy + s * 0.02); g.lineTo(cx - s * 0.12, cy + s * 0.45); g.lineTo(cx + s * 0.6, cy - s * 0.42); g.stroke();
+  }
+
   /** 通用按钮：返回其命中区域 */
   button(r: Rect, label: string, tap: ((x: number, y: number) => void) | null, o: BtnOpts = {}): void {
     if (this.dry) return;
@@ -449,6 +457,11 @@ export class Flow {
   constructor(public ui: Ui, public x: number, y0: number, public w: number) { this.y = y0; }
 
   /** 当前剪裁区外的内容跳过绘制，只累加高度 */
+  /** 已分配的矩形是否完全在剪裁区外 */
+  private offr(r: Rect): boolean {
+    const c = this.ui.clipRect;
+    return !!c && (r.y + r.h < c.y - 4 || r.y > c.y + c.h + 4);
+  }
   private offscreen(h: number): boolean {
     const c = this.ui.clipRect;
     return !!c && (this.y + h < c.y - 4 || this.y > c.y + c.h + 4);
@@ -499,7 +512,7 @@ export class Flow {
   }
   bar(frac: number, color = C.good, h = 8): void {
     const r = this.alloc(h, 6);
-    if (!this.ui.dry && !this.offscreen(h)) this.ui.bar(r, frac, color);
+    if (!this.ui.dry && !this.offr(r)) this.ui.bar(r, frac, color);
   }
   /** 带标签与数值的属性条 */
   stat(label: string, v: number, max: number, color = C.good): void {
@@ -514,7 +527,7 @@ export class Flow {
 
   btn(label: string, tap: (() => void) | null, o: BtnOpts & { h?: number } = {}): void {
     const r = this.alloc(o.h ?? TOUCH);
-    if (!this.ui.dry && !this.offscreen(r.h)) this.ui.button(r, label, tap, o);
+    if (!this.ui.dry && !this.offr(r)) this.ui.button(r, label, tap, o);
   }
   /** 一排等宽按钮；放不下时折行（每个至少 minW 宽） */
   btns(items: Array<{ label: string; tap: (() => void) | null; o?: BtnOpts }>, o: { h?: number; minW?: number; maxW?: number } = {}): void {
@@ -573,7 +586,7 @@ export class Flow {
   /** 固定高度的自定义行：draw 在其矩形内绘制，可附点按/长按 */
   row(h: number, draw: (r: Rect, down: boolean) => void, tap?: () => void, o: { long?: () => void; fill?: string | null; sel?: boolean } = {}): void {
     const r = this.alloc(h, 6);
-    if (this.ui.dry || this.offscreen(h)) return;
+    if (this.ui.dry || this.offr(r)) return;
     const key = this.ui.keyOf(r, 'row');
     const down = !!(tap || o.long) && this.ui.isPressed(key);
     if (o.fill !== null) this.ui.box(r, down ? C.cardHi : o.fill ?? C.card, o.sel ? C.gold : C.lineSoft, 10, o.sel ? 2 : 1.2);
@@ -588,7 +601,7 @@ export class Flow {
     const fmtv = o.fmt ?? ((v: number) => String(Math.round(v)));
     const h = o.quick === false ? 76 : 120;
     const r = this.alloc(h, 8);
-    if (ui.dry || this.offscreen(h)) return;
+    if (ui.dry || this.offr(r)) return;
     ui.text(label, r.x, r.y + 12, { size: 15, color: C.dim });
     ui.text(fmtv(value), r.x + r.w, r.y + 12, { size: 18, bold: true, color: C.gold, align: 'right' });
     if (o.hint) ui.text(o.hint, r.x + r.w / 2, r.y + 12, { size: 12, color: C.dim, align: 'center' });
