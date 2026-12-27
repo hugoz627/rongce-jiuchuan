@@ -10,14 +10,21 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests scripts e2e",
+    "lint": "eslint src tests scripts e2e e2e-wechat",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build && vite build --mode single",
     "preview": "vite preview --port 4173",
     "sim": "tsx scripts/sim.ts",
     "e2e": "playwright test",
     "portraits:import": "tsx scripts/import-portraits.ts",
-    "portraits:prompts": "tsx scripts/build-prompts.ts"
+    "portraits:prompts": "tsx scripts/build-prompts.ts",
+    "build:wechat": "tsc --noEmit && vite build --mode wechat",
+    "build:wechat-web": "vite build --mode wechat-web",
+    "dev:wechat": "vite --mode wechat-web --open /mini.html",
+    "preview:wechat-web": "vite preview --mode wechat-web --outDir dist-wechat-web --port 4174",
+    "check:wechat-size": "tsx scripts/check-wechat-size.ts",
+    "e2e:wechat": "playwright test -c playwright.wechat.config.ts",
+    "shots:wechat": "tsx scripts/shots-wechat.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

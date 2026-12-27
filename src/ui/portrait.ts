@@ -1,6 +1,7 @@
 /** 立绘取用：优先图片（assets/portraits/<id>.webp），缺图或加载失败则回退到代码画像。
  *  全幅统一 3:4 竖版，头像从同一张图的上部裁切。 */
 import { designOf } from '../data/portraits';
+import { plat } from './platform';
 import { PH, PW, renderPortrait } from './portrait-render';
 import { avatarRect, cropOf, portraitUrl } from './portrait-assets';
 
@@ -11,8 +12,7 @@ const failed = new Set<number>();
 export function portraitMaster(id: number): HTMLCanvasElement {
   let m = masters.get(id);
   if (!m) {
-    m = document.createElement('canvas');
-    m.width = PW; m.height = PH;
+    m = plat.createCanvas(PW, PH);
     renderPortrait(m.getContext('2d')!, designOf(id));
     masters.set(id, m);
   }

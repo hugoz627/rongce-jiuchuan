@@ -81,6 +81,11 @@ class AudioEngine {
   lastSfx = new Map<string, number>();
   enabled = true;
   playedOnce: TrackName | null = null;
+  /** 暂停/恢复（小游戏切到后台时） */
+  suspend(): void { try { void this.ctx?.suspend?.(); } catch { /* 忽略 */ } }
+  resume(): void { try { void this.ctx?.resume?.(); } catch { /* 忽略 */ } }
+  /** 小游戏版注入 wx.createWebAudioContext；网页版留空，用 AudioContext */
+  factory: (() => AudioContext) | null = null;
 
   constructor() {
     const unlock = () => { this.ensure(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
@@ -93,9 +98,9 @@ class AudioEngine {
   ensure(): boolean {
     if (this.ctx) { if (this.ctx.state === 'suspended') void this.ctx.resume(); return true; }
     try {
-      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!AC) return false;
-      this.ctx = new AC();
+      const AC = typeof window !== 'undefined' ? (window as any).AudioContext || (window as any).webkitAudioContext : undefined;
+      if (!this.factory && !AC) return false;
+      this.ctx = this.factory ? this.factory() : new AC();
       const c = this.ctx!;
       this.master = c.createGain(); this.master.gain.value = 0.9; this.master.connect(c.destination);
       this.musicGain = c.createGain(); this.musicGain.gain.value = this.musicVol; this.musicGain.connect(this.master);
@@ -127,7 +132,7 @@ class AudioEngine {
     if (this.timer) { clearInterval(this.timer); this.timer = 0; }
     if (!name) return;
     this.nextTime = this.ctx.currentTime + 0.08;
-    this.timer = window.setInterval(() => this.schedule(), 90);
+    this.timer = setInterval(() => this.schedule(), 90) as unknown as number;
   }
 
   private schedule(): void {

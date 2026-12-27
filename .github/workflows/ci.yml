@@ -68,3 +68,49 @@ jobs:
           name: e2e-artifacts-${{ matrix.shard }}
           path: test-results
           if-no-files-found: ignore
+  wechat:
+    name: 微信小游戏构建与包体检查
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - name: 构建小游戏目录（dist-wechat）并检查包体
+        run: |
+          npm run build:wechat
+          npm run check:wechat-size
+      - name: 构建浏览器测试站（含 wx 模拟层）
+        run: npm run build:wechat-web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-wechat
+          path: |
+            dist-wechat
+            dist-wechat-web
+          retention-days: 3
+  e2e-wechat:
+    name: 小游戏端到端（模拟 wx + 触控，3 种手机尺寸）
+    needs: wechat
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: dist-wechat }
+      - name: 安装浏览器与中文字体
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+          npx playwright install --with-deps chromium
+      - run: npx playwright test -c playwright.wechat.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-wechat-artifacts
+          path: test-results
+          if-no-files-found: ignore

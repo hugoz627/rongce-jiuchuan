@@ -3,6 +3,7 @@
  * 体型按真实比例（约七头身），以两段式骨架摆姿势：站、行、戒备、攻击、受击、倒下、溃逃。
  * 坐标约定：脚下为原点，向上为负；一名士兵身高约 46 单位；默认朝右。
  */
+import { plat } from './platform';
 export interface SpriteDims { W: number; H: number; FOOT: number }
 export const SOLDIER_DIMS: SpriteDims = { W: 116, H: 96, FOOT: 80 };
 export const HERO_DIMS: SpriteDims = { W: 184, H: 168, FOOT: 140 };
@@ -414,18 +415,20 @@ function draw(g: G, unit: number, color: string, p: Pose, hero: HeroLook | null,
 }
 
 /** 取一帧。res 为像素密度（屏幕像素 / 逻辑单位），v 为 0~2 的个体差异 */
-export function sprite(unit: number, color: string, pose: Pose, dir: 1 | -1, hero: HeroLook | null, v = 0, res = 2): Frame {
-  const key = `${hero ? 'h' + hero.id + hero.ch + hero.weapon + hero.mounted : unit}|${color}|${pose.kind}${pose.frame}|${dir}|${v}|${res}`;
+export function sprite(unit: number, color: string, pose: Pose, dir: 1 | -1, hero: HeroLook | null, v = 0, res = 2, tint = ''): Frame {
+  const key = `${hero ? 'h' + hero.id + hero.ch + hero.weapon + hero.mounted : unit}|${color}|${pose.kind}${pose.frame}|${dir}|${v}|${res}|${tint}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const D = hero ? HERO_DIMS : SOLDIER_DIMS;
-  const c = document.createElement('canvas'); c.width = Math.ceil(D.W * res); c.height = Math.ceil(D.H * res);
+  const c = plat.createCanvas(Math.ceil(D.W * res), Math.ceil(D.H * res));
   const g = c.getContext('2d', { willReadFrequently: true })!; g.scale(res, res); g.translate(D.W / 2, D.FOOT); if (dir < 0) g.scale(-1, 1);
   draw(g, unit, color, pose, hero, dir, v);
+  // 整身罩一层阵营色（手机小屏上一眼分清敌我）：只染已有像素
+  if (tint) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.42; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height); g.restore(); }
   // 裁边：贴图面积约为原先的六分之一
   const W = c.width; const H = c.height; const d = g.getImageData(0, 0, W, H).data; let x0 = W; let y0 = H; let x1 = 0; let y1 = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3]! > 3) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  const o = document.createElement('canvas'); o.width = Math.max(1, x1 - x0 + 1); o.height = Math.max(1, y1 - y0 + 1); o.getContext('2d')!.drawImage(c, -x0, -y0);
+  const o = plat.createCanvas(Math.max(1, x1 - x0 + 1), Math.max(1, y1 - y0 + 1)); o.getContext('2d')!.drawImage(c, -x0, -y0);
   const f = { c: o, x: x0 - (D.W / 2) * res, y: y0 - D.FOOT * res };
   cache.set(key, f);
   return f;

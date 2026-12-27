@@ -51,3 +51,18 @@ docs/       design.md（设计文档）、art.md（美术规范）、report.md�
 - 世界观为架空“九川大陆”。势力、武将、城池、兵种、武将技、宝物、事件全部自创；不得使用三国人物名或“换一个字”的影射。
 - 不得查找、下载、临摹任何现有游戏（包括《三国群英传》系列）的素材、数值表、技能名、界面布局、地图或音乐。
 - 美术全部用代码生成（Canvas/SVG）；音乐音效用 WebAudio 自行作曲合成。不得引入来源或授权不明的素材（图片、字体、音频文件均不进仓库）。
+
+## 微信小游戏（第二构建目标）
+同一份 `src/core`、`src/data` 编出两个产物：网页版（`src/ui`，DOM）与微信小游戏（`src/mini`，Canvas 自绘 + 触控）。方案、限制核实与未验证事项见 `docs/wechat-minigame.md`。
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run build:wechat` | 类型检查 + 生成 `dist-wechat/`（`game.js`、`game.json`、`project.config.json`、`subpackages/portraits/`），可直接导入微信开发者工具 |
+| `npm run build:wechat-web` | 同一份代码 + 浏览器里的 `wx` 模拟层，输出 `dist-wechat-web/`（测试与截图用；`?iife=1` 改跑真机用的 IIFE 包） |
+| `npm run e2e:wechat` | 小游戏端到端（Playwright，触摸事件，844×390 / 667×375 / 932×430）；需先 build 两个目标 |
+| `npm run check:wechat-size` | 包体检查（主包 ≤ 3MB、总包 ≤ 12MB、单脚本 ≤ 1.5MB），进 CI |
+| `npm run shots:wechat` | 重拍 `docs/shots/wechat/`（先起 `npm run preview:wechat-web`） |
+
+- 平台差异只经 `src/ui/platform.ts`（建画布）、`src/mini/env.ts`（wx 适配）、`src/mini/polyfill.ts`（缺失特性补丁）；共用绘制代码（地形、精灵、战场 `BattleStage`、`MapView`）里不得直接用 `document`、`ctx.filter`、`roundRect`、`getTransform`。
+- 小游戏界面是即时模式：`src/mini/ui.ts` 的 `Ui`/`Flow`；按钮最小 44px（不小于 34px 的硬下限由 e2e 检查）；右上角胶囊按钮、刘海与 Home 条由 `Ui.safe` / `Ui.topRight` 避让；快捷键一律换成界面按钮。
+- AppID 只用占位 `touristappid`；真实值放被忽略的 `wechat.local.json`（见 `wechat.local.example.json`），不得提交。

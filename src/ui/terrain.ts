@@ -1,6 +1,7 @@
 /** 大地图地形：全部由代码生成（噪声 + 手绘河流）。 */
 import { hash32, Rng } from '../core/rng';
 import { CITIES, WORLD_H, WORLD_W } from '../data/map';
+import { plat } from './platform';
 
 const LAT = 128;
 const lattices = new Map<number, Float32Array>();
@@ -56,8 +57,7 @@ export const RIVERS: Array<Array<[number, number]>> = [
 export function buildTerrain(scale = 0.6): HTMLCanvasElement {
   const W = Math.round(WORLD_W * scale);
   const H = Math.round(WORLD_H * scale);
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
+  const c = plat.createCanvas(W, H);
   const g = c.getContext('2d')!;
   const img = g.createImageData(W, H);
   const d = img.data;

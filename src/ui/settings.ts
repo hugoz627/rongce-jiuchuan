@@ -1,3 +1,5 @@
+import type { KV } from '../core/save';
+
 export interface Settings {
   musicVol: number;
   sfxVol: number;
@@ -12,9 +14,14 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = { musicVol: 0.5, sfxVol: 0.7, speed: 1, quality: 'high', showFps: false, tutorialDone: false, autoSave: true, idleRemind: true, idleAutoPause: false };
 const KEY = 'rongce.settings';
 
+/** 设置的存放处：网页版默认 localStorage，小游戏版在入口处换成 wx 存储 */
+let store: KV | null = null;
+export function setSettingsStore(kv: KV): void { store = kv; }
+const kv = (): KV | null => store ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+
 export function loadSettings(): Settings {
   try {
-    const t = localStorage.getItem(KEY);
+    const t = kv()?.getItem(KEY);
     if (!t) return { ...DEFAULT_SETTINGS };
     const o = JSON.parse(t);
     return { ...DEFAULT_SETTINGS, ...o };
@@ -23,5 +30,5 @@ export function loadSettings(): Settings {
   }
 }
 export function saveSettings(s: Settings): void {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 忽略 */ }
+  try { kv()?.setItem(KEY, JSON.stringify(s)); } catch { /* 忽略 */ }
 }

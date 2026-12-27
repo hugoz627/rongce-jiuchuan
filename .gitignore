@@ -7,3 +7,7 @@ test-results/
 .env.*
 *.log
 .tmp/
+dist-wechat/
+dist-wechat-web/
+wechat.local.json
+project.private.config.json
