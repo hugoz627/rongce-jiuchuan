@@ -39,8 +39,8 @@ export class MiniBattle extends BattleStage implements Layer {
   constructor(private app: MiniApp, battle: Battle, public opts: MiniBattleOpts) {
     super(battle, opts.quality, opts.speed);
     this.speedIdx = Math.max(0, SPEEDS.indexOf(opts.speed));
-    this.topFrac = [0.3, 0.34];
-    this.scrollable = true; this.sideRing = true;
+    this.topFrac = [0.33, 0.36];
+    this.scrollable = true; this.sideRing = true; this.singleBubble = true;
     this.pauseText = '已暂停'; this.pauseSize = 28;
     this.canvas = app.env.createCanvas(2, 2);
     this.g = this.canvas.getContext('2d') as CanvasRenderingContext2D;
@@ -63,8 +63,8 @@ export class MiniBattle extends BattleStage implements Layer {
     this.resize();
   }
 
-  /** 近景倍率：让屏幕大约容纳 900 个战场单位的宽度 */
-  private nearZoom(): number { const fit = Math.min(this.uiW / 1600, (this.uiH * 0.66) / 380); return Math.max(1, Math.min(2.4, this.uiW / 900 / fit)); }
+  /** 近景倍率：让屏幕大约容纳 760 个战场单位的宽度 */
+  private nearZoom(): number { const fit = Math.min(this.uiW / 1600, (this.uiH * 0.66) / 380); return Math.max(1, Math.min(2.6, this.uiW / 760 / fit)); }
   setNear(v: boolean): void { this.near = v; this.zoom = v ? this.nearZoom() : 1; this.resize(); if (!v) this.setCam(0); }
 
   /** 战斗期间的帧率与单位数（供性能记录） */

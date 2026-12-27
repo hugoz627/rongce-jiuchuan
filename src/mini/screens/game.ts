@@ -23,6 +23,7 @@ export function gameLayer(app: MiniApp): Layer {
   let lastTapCity = -1; let lastTapAt = 0;
   /** 选中后把目标移到“顶栏与信息卡之间”的空档：平滑追随的镜头目标 */
   let focus: { x: number; y: number } | null = null;
+  let lastSel = '';
   return {
     id: 'game', modal: false, opaque: true,
     back: () => { app.openMenu(); return true; },
@@ -32,14 +33,21 @@ export function gameLayer(app: MiniApp): Layer {
       mv.setViewport(ui.W, ui.H, ui.dpr);
       const barBottom = ui.area.y + 40;
       const cardTop = ui.H - ui.safe.b - 116;
-      /** 若 (wx,wy) 现在会落在顶栏、信息卡或右侧按钮下面，就把镜头慢慢挪过去 */
-      const focusOn = (wx: number, wy: number) => {
-        const p = mv.toScreen(wx, wy);
-        const ok = p.x > ui.safe.l + 60 && p.x < ui.W - ui.safe.r - 80 && p.y > barBottom + 30 && p.y < cardTop - 56;
-        if (ok) return;
-        const sx = (ui.safe.l + ui.W - ui.safe.r - 56) / 2; const sy = barBottom + (cardTop - 20 - barBottom) / 2;
-        focus = { x: wx - (sx - ui.W / 2) / mv.cam.zoom, y: wy - (sy - ui.H / 2) / mv.cam.zoom };
-      };
+      /** 选中的城（连同城名）必须完整露在顶栏与信息卡之间；不满足就平滑挪镜头 */
+      const selKey = `${mv.selectedCity}|${mv.selectedArmy}`;
+      if (selKey !== lastSel) {
+        lastSel = selKey;
+        let b: { x: number; y: number; w: number; h: number } | null = null;
+        if (mv.selectedCity >= 0) b = mv.labelRect(mv.selectedCity);
+        else if (mv.selectedArmy >= 0) { const ar = armyOf(s, mv.selectedArmy); if (ar) { const q = armyPos(ar); const p = mv.toScreen(q.x, q.y); b = { x: p.x - 24, y: p.y - 40, w: 48, h: 64 }; } }
+        if (b) {
+          const top = barBottom + 8; const bot = cardTop - 8; const left = ui.safe.l + 8; const right = ui.W - ui.safe.r - 64;
+          let dy = 0; let dx = 0;
+          if (b.y < top || b.y + b.h > bot) dy = (b.y + b.h / 2) - (top + bot) / 2;
+          if (b.x < left || b.x + b.w > right) dx = (b.x + b.w / 2) - (left + right) / 2;
+          if (dx || dy) focus = { x: mv.cam.x + dx / mv.cam.zoom, y: mv.cam.y + dy / mv.cam.zoom };
+        }
+      }
       if (focus) {
         mv.cam.x += (focus.x - mv.cam.x) * 0.28; mv.cam.y += (focus.y - mv.cam.y) * 0.28; mv.clampCam();
         if (Math.abs(focus.x - mv.cam.x) + Math.abs(focus.y - mv.cam.y) < 1.5) focus = null;
@@ -53,13 +61,13 @@ export function gameLayer(app: MiniApp): Layer {
       ui.hot({ x: 0, y: 0, w: ui.W, h: ui.H },
         (x, y) => {
           const a = mv.armyAt(x, y);
-          if (a >= 0) { mv.selectedArmy = a; mv.selectedCity = -1; app.sfx('click'); const ar = armyOf(s, a); if (ar) { const q = armyPos(ar); focusOn(q.x, q.y); } return; }
+          if (a >= 0) { mv.selectedArmy = a; mv.selectedCity = -1; app.sfx('click'); return; }
           const c = mv.cityAt(x, y);
           if (c >= 0) {
             const now = ui.time;
             if (c === lastTapCity && now - lastTapAt < 380 && s.cities[c]!.owner === s.player) { app.openCity(c); lastTapCity = -1; return; }
             lastTapCity = c; lastTapAt = now;
-            mv.selectedCity = c; mv.selectedArmy = -1; app.sfx('click'); focusOn(CITIES[c]!.x, CITIES[c]!.y);
+            mv.selectedCity = c; mv.selectedArmy = -1; app.sfx('click');
           } else { mv.selectedCity = -1; mv.selectedArmy = -1; }
         },
         {
@@ -159,6 +167,7 @@ function infoCard(app: MiniApp, ui: Ui, x0: number): void {
   if (w < 280) return;
   const h = 112;
   const r = { x: x0, y: ui.H - ui.safe.b - h - 4, w, h };
+  ui.mark('infocard', r);
   if (mv.selectedArmy >= 0) {
     const a = armyOf(s, mv.selectedArmy);
     if (!a) return;

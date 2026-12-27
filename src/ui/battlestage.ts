@@ -40,6 +40,10 @@ export abstract class BattleStage {
   topClamp = 12;
   /** 脚下加敌我色环（手机上敌我难分时用） */
   sideRing = false;
+  /** 气泡一次只显示一个（手机小屏） */
+  singleBubble = false;
+  /** 最近一帧名牌的矩形（测试用） */
+  labelRects: Array<{ x: number; y: number; w: number; h: number }> = [];
   fy0 = 0;
   W = 1280;
   H = 664;
@@ -127,6 +131,8 @@ export abstract class BattleStage {
     return !!b.result;
   }
 
+  /** 单位配色：手机版统一用蓝（我方）/红（敌方），网页版沿用势力色 */
+  unitColor(side: 0 | 1): string { return this.sideRing ? (side === this.mySide() ? '#3f8cff' : '#e8483a') : FACTIONS[this.battle.setup.sides[side].faction]!.color; }
   lookOf(gp: Group): HeroLook {
     let l = this.looks.get(gp.idx);
     if (!l) {
@@ -134,7 +140,7 @@ export abstract class BattleStage {
       const arch = def?.arch ?? 'B';
       const unitCav = gp.gen.unit === 5 || gp.gen.unit === 6;
       const mounted = unitCav || ((arch === 'C' || arch === 'L' || arch === 'W' || arch === 'B') && gp.gen.id % 3 !== 0);
-      const col = FACTIONS[this.battle.setup.sides[gp.side].faction]!.color;
+      const col = this.unitColor(gp.side);
       l = { id: gp.gen.id, ch: gp.gen.name[0] ?? '将', weapon: weaponForHero(arch, gp.gen.id), mounted, cape: col, female: def?.female, scholar: arch === 'Z' || arch === 'M' };
       this.looks.set(gp.idx, l);
     }
@@ -200,6 +206,7 @@ export abstract class BattleStage {
         if (q.kind === 'enter' && now > 1 && now - last < 3) continue;
         this.lastSpeak.set(q.gi, now);
         const text = loreOf(g.gen.id).lines[q.kind];
+        if (this.singleBubble) { if (this.bubbles.length && this.bubbles[0]!.t < 1.5) continue; this.bubbles = []; }
         this.bubbles = this.bubbles.filter((b) => b.gi !== q.gi);
         this.bubbles.push({ gi: q.gi, text, t: 0, dur: q.kind === 'fall' ? 3.2 : 2.6 });
         if (this.bubbles.length > 2) this.bubbles.shift();
@@ -255,45 +262,57 @@ export abstract class BattleStage {
     // 武将名牌：按 y 排序后逐个避让，保证互不重叠
     labels.sort((p, r) => p.y - r.y);
     const placed: Array<{ x: number; y: number; w: number; side?: number }> = [];
+    const loY = this.topClamp; const hiY = Math.max(loY + 20, this.Y(FIELD_H) + 6);
+    const clampX = (x: number, w: number) => Math.max(w / 2 + 4, Math.min(this.W - w / 2 - 4, x));
+    const overlaps = (list: Array<{ x: number; y: number; w: number }>, x: number, y: number, w: number, h: number) => list.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 && Math.abs(p.y - y) < h);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const l of labels) {
-      let ly = l.y;
-      for (let tries = 0; tries < 12; tries++) {
-        const hit = placed.find((p) => Math.abs(p.x - l.x) < (p.w + l.w) / 2 && Math.abs(p.y - ly) < 16);
-        if (!hit) break;
-        ly = hit.y - 16;
+      const lx = clampX(l.x, l.w);
+      // 先试原位，再交替向上、向下错开；全部限制在战场可视区内
+      let ly = Math.max(loY, Math.min(hiY, l.y));
+      if (overlaps(placed, lx, ly, l.w, 17)) {
+        let found = false;
+        for (let k = 1; k <= 10 && !found; k++) for (const dir of [-1, 1]) { const cy = ly + dir * k * 17; if (cy < loY || cy > hiY) continue; if (!overlaps(placed, lx, cy, l.w, 17)) { ly = cy; found = true; break; } }
       }
-      ly = Math.max(this.topClamp, ly);
-      placed.push({ x: l.x, y: ly, w: l.w });
-      g.fillStyle = 'rgba(12,14,20,0.72)'; rrect(g, l.x - l.w / 2, ly - 8, l.w, 16, 4); g.fill();
+      placed.push({ x: lx, y: ly, w: l.w });
+      l.x = lx;
+      g.fillStyle = 'rgba(12,14,20,0.82)'; rrect(g, lx - l.w / 2, ly - 8, l.w, 16, 4); g.fill();
       g.strokeStyle = l.sel ? '#ffe28a' : this.sideRing ? (l.side === my ? '#59b0ff' : '#ff6a58') : 'rgba(217,180,91,0.55)'; g.lineWidth = this.sideRing ? 1.6 : 1; g.stroke();
       g.fillStyle = l.sel ? '#ffe28a' : '#f4efe0'; g.font = 'bold 12px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
-      g.fillText(l.text, l.x, ly + 0.5);
+      g.fillText(l.text, lx, ly + 0.5);
     }
     g.textBaseline = 'alphabetic';
-    // 台词气泡（跟随武将名牌，互相避让）
+    this.labelRects = placed.map((p) => ({ x: p.x - p.w / 2, y: p.y - 8, w: p.w, h: 16 }));
+    // 台词气泡：不压在任何名牌上（先试名牌上方，再试下方），且不出可视区
     const bd = 1 / 60;
     for (const bb of this.bubbles) bb.t += this.paused ? 0 : bd * Math.max(1, this.speed);
     this.bubbles = this.bubbles.filter((bb) => bb.t < bb.dur);
-    const bplaced: Array<{ x: number; y: number; w: number; side?: number }> = [];
+    const bplaced: Array<{ x: number; y: number; w: number }> = [];
     for (const bb of this.bubbles) {
       const grp = b.groups[bb.gi]!;
-      const lab = placed.find((_, i) => labels[i] && labels[i]!.text === grp.gen.name);
+      const li = labels.findIndex((l) => l.text === grp.gen.name);
+      const lab = li >= 0 ? placed[li] : undefined;
       const hero = grp.hero;
       if (!lab || !hero) continue;
       g.font = '14px "KaiTi","STKaiti","Noto Serif CJK SC","Microsoft YaHei",serif';
       const txt = '「' + bb.text + '」';
-      const w = g.measureText(txt).width + 18;
-      let by = Math.max(this.topClamp + 16, lab.y - 30);
-      for (let k = 0; k < 8; k++) { const hit = bplaced.find((p) => Math.abs(p.x - lab.x) < (p.w + w) / 2 && Math.abs(p.y - by) < 26); if (!hit) break; by = hit.y - 28; }
-      by = Math.max(by, this.topClamp + 16);
-      bplaced.push({ x: lab.x, y: by, w });
+      const w = Math.min(this.W - 16, g.measureText(txt).width + 18);
+      const others = placed.filter((_, i) => i !== li);
+      let by = -1; let bx = clampX(lab.x, w);
+      search: for (const dx of [0, -(w / 2 + 24), w / 2 + 24, -(w + 40), w + 40]) for (const cy of [lab.y - 26, lab.y + 26, lab.y - 52, lab.y + 52, lab.y - 78, lab.y + 78]) {
+        if (cy < loY + 6 || cy > hiY + 20) continue;
+        const cx = clampX(lab.x + dx, w);
+        if (!overlaps(others, cx, cy, w, 26) && !overlaps(bplaced, cx, cy, w, 30)) { by = cy; bx = cx; break search; }
+      }
+      if (by < 0) by = Math.max(loY + 6, Math.min(hiY, lab.y - 26));
+      bplaced.push({ x: bx, y: by, w });
       const a = Math.min(1, (bb.dur - bb.t) * 2, bb.t * 6);
       g.globalAlpha = a;
-      g.fillStyle = 'rgba(244,236,214,0.96)'; g.strokeStyle = 'rgba(40,30,10,0.9)'; g.lineWidth = 1.2;
-      rrect(g, lab.x - w / 2, by - 13, w, 26, 6); g.fill(); g.stroke();
-      g.beginPath(); g.moveTo(lab.x - 5, by + 12.5); g.lineTo(lab.x, by + 19); g.lineTo(lab.x + 5, by + 12.5); g.fill();
-      g.fillStyle = '#2a2014'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, lab.x, by + 0.5);
+      g.fillStyle = 'rgba(244,236,214,0.97)'; g.strokeStyle = 'rgba(40,30,10,0.9)'; g.lineWidth = 1.2;
+      rrect(g, bx - w / 2, by - 13, w, 26, 6); g.fill(); g.stroke();
+      const up = by < lab.y; const px = Math.max(bx - w / 2 + 10, Math.min(bx + w / 2 - 10, lab.x));
+      g.beginPath(); if (up) { g.moveTo(px - 5, by + 12.5); g.lineTo(px, by + 19); g.lineTo(px + 5, by + 12.5); } else { g.moveTo(px - 5, by - 12.5); g.lineTo(px, by - 19); g.lineTo(px + 5, by - 12.5); } g.fill();
+      g.fillStyle = '#2a2014'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, bx, by + 0.5);
       g.globalAlpha = 1; g.textBaseline = 'alphabetic';
     }
     // 特效
@@ -322,9 +341,9 @@ export abstract class BattleStage {
       const q: Array<() => void> = []; const b = this.battle;
       for (const [kind, n] of [['walk', 6], ['idle', 2], ['attack', 4], ['hit', 1], ['fall', 3], ['flee', 6]] as const) for (const g of b.groups) {
         if (g.status === 'done') continue;
-        const col = FACTIONS[b.setup.sides[g.side].faction]!.color; const dir = (g.side === 0 ? 1 : -1) * (kind === 'flee' ? -1 : 1) as 1 | -1; const lv = g.slot >= 0 ? g.slot : 1; const unit = g.gen.unit === 7 ? 9 : g.gen.unit;
+        const col = this.unitColor(g.side); const tint = this.sideRing ? col : ''; const dir = (g.side === 0 ? 1 : -1) * (kind === 'flee' ? -1 : 1) as 1 | -1; const lv = g.slot >= 0 ? g.slot : 1; const unit = g.gen.unit === 7 ? 9 : g.gen.unit;
         const res = Math.round(this.sc * 0.88 * (0.9 + lv * 0.07) * this.dpr * 100) / 100;
-        for (let f = 0; f < n; f++) for (let v = 0; v < 3; v++) q.push(() => { sprite(unit, col, { kind, frame: f }, dir, null, v, res); });
+        for (let f = 0; f < n; f++) for (let v = 0; v < 3; v++) q.push(() => { sprite(unit, col, { kind, frame: f }, dir, null, v, res, tint); });
       }
       this.warmQ = q.reverse();
     }
@@ -345,11 +364,11 @@ export abstract class BattleStage {
     this.wasDying = now;
   }
   blitSprite(g: CanvasRenderingContext2D, e: Ent, pose: Pose, x: number, y: number): number {
-    const gp = this.battle.groups[e.gi]!; const col = FACTIONS[this.battle.setup.sides[gp.side].faction]!.color; const look = e.isHero ? this.lookOf(gp) : null;
+    const gp = this.battle.groups[e.gi]!; const col = this.unitColor(gp.side); const look = e.isHero ? this.lookOf(gp) : null;
     // 远近分三档，各按实际像素预渲染，贴图时一比一，不缩放
     const lv = Math.max(0, Math.min(2, Math.floor((e.y / FIELD_H) * 3))); const u = this.sc * (look ? 0.86 : 0.88) * (0.9 + lv * 0.07);
     const unit = e.unit === 7 && e.id % 9 !== 0 ? 9 : e.unit; // 一架器械配八名兵士
-    const s = sprite(unit, col, pose, e.face, look, unit === 7 ? (e.id / 9) % 3 | 0 : e.id % 3, Math.round(u * this.dpr * 100) / 100);
+    const s = sprite(unit, col, pose, e.face, look, unit === 7 ? (e.id / 9) % 3 | 0 : e.id % 3, Math.round(u * this.dpr * 100) / 100, this.sideRing && !look ? col : '');
     g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(s.c, Math.round(x * this.dpr + s.x), Math.round(y * this.dpr + s.y)); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     return u;
   }

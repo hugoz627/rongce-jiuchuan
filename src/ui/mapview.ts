@@ -32,6 +32,8 @@ export class MapView {
   frame = 0;
   /** 手指点选半径（屏幕像素）；网页版为 0，沿用原判定 */
   touchRadius = 0;
+  /** 镜头可越过地图边缘的距离（世界单位）；手机版放大，好把边缘城池挪到信息卡上方 */
+  edgePad = 100;
   /** 城名、兵力等文字的放大系数（手机上放大） */
   labelScale = 1;
 
@@ -74,8 +76,9 @@ export class MapView {
     this.cam.zoom = Math.max(minZ, Math.min(2.4, this.cam.zoom));
     const vw = this.w / this.cam.zoom;
     const vh = this.h / this.cam.zoom;
-    this.cam.x = Math.max(vw / 2 - 100, Math.min(WORLD_W + 100 - vw / 2, this.cam.x));
-    this.cam.y = Math.max(vh / 2 - 100, Math.min(WORLD_H + 100 - vh / 2, this.cam.y));
+    const pd = this.edgePad;
+    this.cam.x = Math.max(vw / 2 - pd, Math.min(WORLD_W + pd - vw / 2, this.cam.x));
+    this.cam.y = Math.max(vh / 2 - pd, Math.min(WORLD_H + pd - vh / 2, this.cam.y));
     if (vw > WORLD_W + 200) this.cam.x = WORLD_W / 2;
     if (vh > WORLD_H + 200) this.cam.y = WORLD_H / 2;
   }
@@ -103,6 +106,18 @@ export class MapView {
   pan(dx: number, dy: number): void {
     this.cam.x += dx / this.cam.zoom; this.cam.y += dy / this.cam.zoom;
     this.clampCam();
+  }
+
+  /** 城池图标 + 城名 + 势力名 在屏幕上占的矩形（用于避让界面与端到端检查） */
+  labelRect(id: number): { x: number; y: number; w: number; h: number } {
+    const ct = CITIES[id]!; const z = this.cam.zoom; const p = this.toScreen(ct.x, ct.y);
+    const size = Math.round(Math.max(11, Math.min(15, 11 + z * 3)) * this.labelScale);
+    const off = (ct.size === 'L' ? 30 : ct.size === 'M' ? 26 : 22) * z + 8;
+    const r = (ct.size === 'L' ? 26 : ct.size === 'M' ? 21 : 16) * z;
+    const w = Math.max(ct.name.length * size + 8, r * 2 + 24);
+    const top = p.y - (r * 2 + 6);
+    const bottom = p.y + off + (z > 0.8 ? 15 + size / 2 : size / 2) + 3;
+    return { x: p.x - w / 2, y: top, w, h: bottom - top };
   }
 
   cityAt(sx: number, sy: number): number {

@@ -207,7 +207,7 @@ export class MiniApp {
     this.mapFrameDay = -1;
     if (!this.mapView) {
       const mv = new MapView(this.env.canvas, false);
-      mv.touchRadius = 30; mv.labelScale = 1.25;
+      mv.touchRadius = 30; mv.labelScale = 1.25; mv.edgePad = 320;
       this.mapView = mv;
     }
     this.mapView.quality = this.settings.quality;
